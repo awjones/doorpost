@@ -32,7 +32,8 @@ so it can stay on all year and come back for the next trip.
   it again to come back sooner; tap **Replay** and it zooms back in and replays.
   The house is the weather location in **Settings > General**; without one, the
   button doesn't show. The land north of the Caribbean map is
-  `web/img/north.svg` (see `scripts/make-caribbean-map.py`).
+  `web/img/north.svg` (see `scripts/make-caribbean-map.py`). The dashed state
+  lines on both maps come from `scripts/add-state-lines.py`.
 
 ## Setting it up
 
