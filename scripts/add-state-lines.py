@@ -35,8 +35,9 @@ def rdp(pts, eps):
     return [p for p, k in zip(pts, keep) if k]
 
 
-def inside(p, m=4):
-    return x0 - m <= p[0] <= x0 + w + m and y0 - m <= p[1] <= y0 + h + m
+def seg_on_map(a, b, m=4):
+    return (min(a[0], b[0]) <= x0 + w + m and max(a[0], b[0]) >= x0 - m and
+            min(a[1], b[1]) <= y0 + h + m and max(a[1], b[1]) >= y0 - m)
 
 
 d = []
@@ -48,15 +49,18 @@ for n, arc in enumerate(topo['arcs']):
         x += dx; y += dy
         lon, lat = x * sc[0] + tr[0], y * sc[1] + tr[1]
         xy.append(((lon - LON0) * K * S, (LAT1 - lat) * S))
-    # keep the runs that fall on this map (plus a little, so lines meet the edge)
-    run = []
-    for p in xy + [None]:
-        if p is not None and inside(p):
-            run.append(p); continue
-        if len(run) > 1:
-            s = rdp(run, 0.25)
-            d.append('M' + ' '.join('%.1f,%.1f' % q for q in s).replace('.0,', ',').replace('.0 ', ' '))
-        run = []
+    # a segment is kept when its box overlaps the map, so a long straight border whose ends are
+    # both off this map (or one end off it) still draws; the SVG's viewBox clips the overhang
+    keep = [i for i in range(len(xy) - 1) if seg_on_map(xy[i], xy[i + 1])]
+    runs = []
+    for i in keep:
+        if runs and runs[-1][-1] == i:
+            runs[-1].append(i + 1)
+        else:
+            runs.append([i, i + 1])
+    for r in runs:
+        s = rdp([xy[i] for i in r], 0.25)
+        d.append('M' + ' '.join('%.1f,%.1f' % q for q in s).replace('.0,', ',').replace('.0 ', ' '))
 path = ''.join(d)
 layer = (f'<path id="states" d="{path}" fill="none" stroke="#B9A57A" stroke-width="0.6" '
          f'stroke-dasharray="3 2" stroke-linejoin="round"/>')

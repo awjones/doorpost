@@ -7,6 +7,9 @@
   'use strict';
 
   var I = window.ICONS;
+  // the page stamps app.js with ?v=<release>; the map drawings take the same stamp so a new release isn't hidden by the cache
+  var ASSET_V = ((document.currentScript && /[?&]v=([^&]+)/.exec(document.currentScript.src)) || [])[1] || '';
+  var MAPV = ASSET_V ? '?v=' + ASSET_V : '';
   var stage = document.getElementById('stage');
   var overlay = document.getElementById('overlay');
   var S = {
@@ -738,8 +741,8 @@
     var pts = function (a) { return a.map(function (p) { return p[0].toFixed(1) + ',' + p[1].toFixed(1); }).join(' '); };
     var out = '<svg class="tmap flight" viewBox="' + c.join(' ') + '" data-box="' + c.join(',') + '" data-mw="' + t.map.w + '" data-mh="' + t.map.h + '" data-my0="' + top + '" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' +
       '<rect x="0" y="' + top + '" width="' + t.map.w + '" height="' + t.map.h + '" fill="#DCE7EC"/>' +
-      '<image href="static/img/north.svg" x="0" y="' + top + '" width="' + t.map.w + '" height="' + (-top) + '"/>' +
-      '<image href="static/img/caribbean.svg" x="0" y="0" width="' + t.map.w + '" height="' + (t.map.h + top) + '"/>';
+      '<image href="static/img/north.svg' + MAPV + '" x="0" y="' + top + '" width="' + t.map.w + '" height="' + (-top) + '"/>' +
+      '<image href="static/img/caribbean.svg' + MAPV + '" x="0" y="0" width="' + t.map.w + '" height="' + (t.map.h + top) + '"/>';
     if (!mini) FLIGHT_LABELS.forEach(function (l) {
       var p = tripXY(l[1], l[2]), sea = /GULF|OCEAN/.test(l[0]);
       out += '<text x="' + p[0] + '" y="' + p[1] + '" font-size="' + fs + '" class="' + (sea ? 'tl sea' : 'tl') + '" text-anchor="middle" letter-spacing="' + (fs * 0.18) + '">' + l[0] + '</text>';
@@ -832,8 +835,8 @@
     var c = tripCrop(t, W / H, opt.focus), u = c[2] / W, far = t.far && !opt.mini;   // map units per pixel
     var fs = 12 * u, out = '<svg class="tmap" viewBox="' + c.join(' ') + '" data-box="' + c.join(',') + '" data-mw="' + t.map.w + '" data-mh="' + t.map.h + '" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' +
       '<rect x="0" y="' + (far ? -NORTH_H : 0) + '" width="' + t.map.w + '" height="' + (t.map.h + (far ? NORTH_H : 0)) + '" fill="#DCE7EC"/>' +
-      (far ? '<image href="static/img/north.svg" x="0" y="' + (-NORTH_H) + '" width="' + t.map.w + '" height="' + NORTH_H + '"/>' : '') +
-      '<image href="static/img/caribbean.svg" x="0" y="0" width="' + t.map.w + '" height="' + t.map.h + '"/>' + tripGrid(c, u, fs, opt.mini);
+      (far ? '<image href="static/img/north.svg' + MAPV + '" x="0" y="' + (-NORTH_H) + '" width="' + t.map.w + '" height="' + NORTH_H + '"/>' : '') +
+      '<image href="static/img/caribbean.svg' + MAPV + '" x="0" y="0" width="' + t.map.w + '" height="' + t.map.h + '"/>' + tripGrid(c, u, fs, opt.mini);
     if (!opt.mini) TRIP_LABELS.forEach(function (l) {
       var p = tripXY(l[1], l[2]), sea = /SEA|GULF|OCEAN/.test(l[0]);
       out += '<text x="' + p[0] + '" y="' + p[1] + '" font-size="' + (sea ? fs * 0.95 : fs) + '" class="' + (sea ? 'tl sea' : 'tl') + '" text-anchor="middle" letter-spacing="' + (fs * 0.18) + '">' + l[0] + '</text>';
