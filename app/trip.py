@@ -45,7 +45,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 import yaml
 
-from . import overlay, searoute
+from . import flight_live, overlay, searoute
 from .config import DATA_DIR, read_store, write_store
 
 log = logging.getLogger("family_frame.trip")
@@ -706,7 +706,9 @@ class Checker:
                 log.warning("trip: couldn't read the phone from Home Assistant: %s", exc)
         if self.busy():
             return
-        if flight_ready(cfg) or not showing(cfg, now.date()) or not (cfg.get("page_url") or api_key(store)):   # flying home: the ship's done
+        if flight_ready(cfg):   # flying home: the ship's done; ask the ADS-B feeds where the plane is instead
+            flight_live.POLLER.tick(cfg["flight"], now, services.settings.demo, airports())
+        if flight_ready(cfg) or not showing(cfg, now.date()) or not (cfg.get("page_url") or api_key(store)):
             self.next_at = None
             return
         if self.next_at is None:   # just started: check now (with a WINDOW, wait for morning)
@@ -849,7 +851,7 @@ def view(cfg: dict, track: dict, now: datetime, demo: bool = False, house: Optio
     """What the frame draws: the ship, the line sailed, the ports, and a sentence or two.
     house: (lat, lon) of the house (the weather location), for "How far is Mom?"."""
     if flight_ready(cfg):
-        return flight_view(cfg, now)
+        return flight_view(cfg, now, demo)
     days = _days(cfg)
     today = now.date().isoformat()
     fixes = track.get("fixes") or []
@@ -972,29 +974,70 @@ def _clock_dt(d: datetime) -> str:
     return d.strftime("%I:%M %p").lstrip("0")
 
 
-def flight_view(cfg: dict, now: datetime) -> dict:
-    """The flight home: the plane along the route at where the schedule puts it, and the times to count down to."""
+def _flight_status(phase: str, lv: Optional[dict], sched: datetime, eta: datetime) -> str:
+    """The board's status flaps: Scheduled / At the gate / Taxiing / On time / Late 12 min / Early 5 min / Landed."""
+    if lv and lv.get("status"):
+        return lv["status"]
+    if not lv:
+        return "Scheduled" if phase == "before" else "In the air" if phase == "flying" else "Arriving"
+    late = round((eta - sched).total_seconds() / 60)
+    return "On time" if abs(late) < 5 else f"Late {late} min" if late > 0 else f"Early {-late} min"
+
+
+def flight_view(cfg: dict, now: datetime, demo: bool = False) -> dict:
+    """The flight home: the plane where the ADS-B feeds last heard it (app/flight_live.py), or, until they
+    hear it, where the schedule puts it; and the times to count down to (landing, and leaving the house)."""
     f = cfg["flight"]
     tz = now.tzinfo
-    dep, lands = _local_dt(f["departs"]).replace(tzinfo=tz), _local_dt(f["lands"]).replace(tzinfo=tz)
-    leave = lands + timedelta(minutes=f["curb_min"] - f["drive_min"])
+    dep, sched = _local_dt(f["departs"]).replace(tzinfo=tz), _local_dt(f["lands"]).replace(tzinfo=tz)
     ports = airports()
     a, b = ports[f["from"]], ports[f["to"]]
     pa, pb = (a[1], a[2]), (b[1], b[2])
-    frac = max(0.0, min(1.0, (now - dep).total_seconds() / (lands - dep).total_seconds()))
-    phase = "before" if now < dep else "landed" if now >= lands else "flying"
     route = [xy(*_great_circle(pa, pb, i / 40)) for i in range(41)]
-    here = _great_circle(pa, pb, frac)
-    p0, p1 = xy(*_great_circle(pa, pb, max(0.0, frac - 0.01))), xy(*_great_circle(pa, pb, min(1.0, frac + 0.01)))
-    angle = math.degrees(math.atan2(p1[0] - p0[0], p0[1] - p1[1]))   # 0 = up the map
     miles_all = km(pa, pb) * 0.621371
-    miles_left = int(round(miles_all * (1 - frac), -1)) if frac < 1 else 0
+    st = flight_live.state_for(f, demo)
+    lv = flight_live.live(f, st, now, ports) if flight_live.callsign(f["number"]) else None
+    trail, ahead, live_note = [], [], None
+    if lv:
+        lands = datetime.fromisoformat(lv["eta"]).astimezone(tz)
+        phase = lv["phase"]
+        here = lv["here"]
+        frac = max(0.0, min(1.0, 1 - lv["to_go_km"] / max(km(pa, pb), 1)))
+        trail = [xy(x["lat"], x["lon"]) for x in lv["fixes"] if not x.get("ground") or km((x["lat"], x["lon"]), pa) > 12]
+        if phase == "flying":
+            trail = [xy(*pa)] + trail + [xy(*here)]
+            ahead = [xy(*_great_circle(here, pb, i / 20)) for i in range(21)]
+        elif phase == "landed":
+            trail = [xy(*pa)] + trail + [xy(*pb)]
+        heard = flight_live.ago(lv["age"])
+        live_note = f"live · heard {heard} · {st.get('src') or 'ADS-B'}"
+    else:
+        lands = sched
+        frac = max(0.0, min(1.0, (now - dep).total_seconds() / (lands - dep).total_seconds()))
+        phase = "before" if now < dep else "landed" if now >= lands else "flying"
+        here = _great_circle(pa, pb, frac)
+    leave = lands + timedelta(minutes=f["curb_min"] - f["drive_min"])
+    if lv and lv.get("track") is not None and phase == "flying":
+        # the heading the plane reports, turned to the map (north is up; the map squeezes east-west a little)
+        t = math.radians(lv["track"])
+        angle = math.degrees(math.atan2(math.sin(t) * MAP["k"] / math.cos(math.radians(here[0])), math.cos(t)))
+    else:
+        g0, g1 = _great_circle(pa, pb, max(0.0, frac - 0.01)), _great_circle(pa, pb, min(1.0, frac + 0.01))
+        p0, p1 = xy(*g0), xy(*g1)
+        angle = math.degrees(math.atan2(p1[0] - p0[0], p0[1] - p1[1]))   # 0 = up the map
+    miles_left = int(round((lv["to_go_km"] * 0.621371) if lv else miles_all * (1 - frac), -1)) if phase != "landed" else 0
     label = f["number"] or "the flight"
+    when = "today" if dep.date() == now.date() else DOW_LONG[dep.weekday()]
     if phase == "before":
-        headline, sub = f"Flying home tonight" if dep.date() == now.date() else f"Flying home {DOW_LONG[dep.weekday()]}", \
-            f"{label} takes off from {a[0]} at {_clock_dt(dep)}"
+        late = lv and now > dep
+        headline = ("Flying home tonight" if dep.hour >= 17 else "Flying home today") if dep.date() == now.date() else f"Flying home {when}"
+        sub = (f"{label} hasn't left {a[0]} yet · was due out at {_clock_dt(dep)}" if late
+               else f"{label} takes off from {a[0]} at {_clock_dt(dep)}")
     elif phase == "flying":
-        headline, sub = "In the air", f"about {miles_left:,} miles to {b[0]} · lands {_clock_dt(lands)}"
+        up = f" · {lv['alt']:,} ft · {round((lv.get('gs') or 0) * 1.15078):,} mph" if lv and lv.get("alt") else ""
+        headline, sub = "In the air", f"about {miles_left:,} miles to {b[0]}{up} · lands {_clock_dt(lands)}"
+    elif lv:
+        headline, sub = f"Landed in {b[0]}", f"{label} touched down at {_clock_dt(lands)}"
     else:
         headline, sub = f"Should be in {b[0]}", f"{label} was due to land at {_clock_dt(lands)}"
     return {
@@ -1010,6 +1053,10 @@ def flight_view(cfg: dict, now: datetime) -> dict:
             "route": route, "plane": xy(*here), "angle": round(angle, 1), "miles": int(round(miles_all, -1)), "miles_left": miles_left,
             "departs": dep.isoformat(), "lands": lands.isoformat(), "leave": leave.isoformat(),
             "departs_label": _clock_dt(dep), "lands_label": _clock_dt(lands), "leave_label": _clock_dt(leave),
+            "sched_lands_label": _clock_dt(sched), "status": _flight_status(phase, lv, sched, lands),
+            # live: the line really flown (trail) and the rest of the way from where it is now (ahead)
+            "live": bool(lv), "live_note": live_note, "trail": trail, "ahead": ahead,
+            "callsign": flight_live.callsign(f["number"]),
             "drive_min": f["drive_min"], "curb_min": f["curb_min"],
             # from 2 hours before take-off to 1 hour after landing the frame stays awake on the flight (no night screen)
             "awake": flight_awake(cfg, now), "stay_awake": f["stay_awake"],

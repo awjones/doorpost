@@ -159,9 +159,29 @@ the flight board is its home screen. With **Keep night mode off tonight**
 checked, that runs until 6 AM. The hourly ship checks stop while the flight is
 on, and the trip hides by itself once the flight's night is over.
 
-Nothing is looked up online: the plane and the countdowns follow the schedule.
-**If the flight is late, change the landing time.** Turning the flight off
-brings back the cruise map, with its saved positions.
+**Live position.** Every airliner broadcasts its position, height and speed
+(ADS-B), and volunteer receivers share them on open feeds. From an hour before
+take-off to 90 minutes after landing, the frame asks
+[adsb.lol](https://adsb.lol) about once a minute for the flight's callsign
+(the airline's radio code plus the number: "WN 3520" flies as `SWA3520`), with
+[adsb.fi](https://adsb.fi) as the backup. It identifies itself as Doorpost and
+fetches only that flight's public position. Once the flight is heard:
+
+- the plane sits where it really is, turned to its real heading; the solid line
+  is the way it actually flew, and the dashed line runs on from there;
+- the board's **Arrives** time, the **Lands in** countdown and the **Leave to
+  pick up** time follow an estimate from the miles left and the plane's speed,
+  and **Status** says At the gate, Taxiing, On time, Late or Early (against the
+  schedule), then Landed when it's on the ground at the end;
+- a late push-back moves the landing by as much as it's late;
+- the map's key says when the plane was last heard. A plane briefly out of
+  range is carried on toward the airport at its last speed.
+
+Until the feeds hear it (many planes keep the transponder off at the gate),
+the plane and the countdowns follow the schedule. The positions are kept in
+`data/flight-live.json` (see `app/flight_live.py`); a new flight or date starts
+fresh. Turning the flight off brings back the cruise map, with its saved
+positions.
 
 ## Limits
 

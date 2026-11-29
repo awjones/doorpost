@@ -1,0 +1,137 @@
+"""The flight home, live (app/flight_live.py): callsigns, reading the ADS-B feeds, and what the frame shows."""
+import io
+import json
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from app import flight_live as fl
+from app import trip
+
+TZ = ZoneInfo("America/New_York")
+FLIGHT = {"on": True, "number": "WN 100", "from": "MCO", "to": "BOS", "departs": "2027-11-28T14:00", "lands": "2027-11-28T16:45",
+          "drive_min": 40, "curb_min": 20}
+
+
+@pytest.fixture(autouse=True)
+def data_dir(tmp_path, monkeypatch):
+    monkeypatch.setattr(fl, "DATA_DIR", tmp_path)
+
+
+def cfg(**f):
+    base = dict(FLIGHT, **f)
+    return trip.config({"trip": {"name": "Where’s the plane?", "traveler": "Traveler", "flight": base}})
+
+
+def at(h, m=0):
+    return datetime(2027, 11, 28, h, m, tzinfo=TZ)
+
+
+def fix(when, lat, lon, alt=35000, gs=450.0, track=30.0, ground=False):
+    return {"at": when.astimezone(timezone.utc).isoformat(timespec="seconds"), "lat": lat, "lon": lon, "alt": 0 if ground else alt,
+            "ground": ground, "gs": gs, "track": track, "vs": 0, "hex": "abc123", "reg": "N1", "type": "B38M", "src": "adsb.lol"}
+
+
+def save(*fixes, **extra):
+    c = cfg()
+    st = {"key": fl._key(c["flight"]), "fixes": list(fixes), "src": "adsb.lol"}
+    st.update(extra)
+    fl._write(False, st)
+    return c
+
+
+def test_callsigns():
+    assert fl.callsign("WN 3520") == "SWA3520"
+    assert fl.callsign("wn0042") == "SWA42"
+    assert fl.callsign("DL 1234") == "DAL1234"
+    assert fl.callsign("SWA3520") == "SWA3520"
+    assert fl.callsign("XX 100") == "" and fl.callsign("") == ""
+
+
+def test_parse_picks_the_freshest_matching_aircraft():
+    now = datetime(2027, 11, 28, 19, 0, tzinfo=timezone.utc)
+    body = {"ac": [
+        {"flight": "SWA100  ", "lat": 30.0, "lon": -81.0, "alt_baro": 35000, "gs": 450, "track": 20, "seen_pos": 40},
+        {"flight": "SWA100 ", "lat": 30.5, "lon": -80.9, "alt_baro": 35000, "gs": 455, "track": 21, "seen_pos": 2},
+        {"flight": "SWA1000", "lat": 1, "lon": 1, "alt_baro": 1000, "seen_pos": 0},
+    ]}
+    f = fl.parse(body, "SWA100", now)
+    assert (f["lat"], f["gs"], f["ground"]) == (30.5, 455.0, False)
+    assert f["at"] == "2027-11-28T18:59:58+00:00"
+    g = fl.parse({"ac": [{"flight": "SWA100", "lat": 28.4, "lon": -81.3, "alt_baro": "ground", "gs": 3}]}, "SWA100", now)
+    assert g["ground"] and g["alt"] == 0
+    assert fl.parse({"ac": []}, "SWA100", now) is None
+
+
+def test_fetch_falls_back_to_the_second_feed():
+    calls = []
+
+    def opener(req, timeout):
+        calls.append(req.full_url)
+        assert "Doorpost" in req.get_header("User-agent")
+        if "adsb.lol" in req.full_url:
+            raise OSError("down")
+        return io.BytesIO(json.dumps({"ac": [{"flight": "SWA100", "lat": 30, "lon": -81, "alt_baro": 30000, "seen_pos": 1}]}).encode())
+    f, src, err = fl.fetch("SWA100", opener=opener)
+    assert src == "adsb.fi" and f["lat"] == 30 and err == ""
+    assert len(calls) == 2
+
+
+def test_no_live_data_keeps_the_schedule():
+    v = trip.flight_view(cfg(), at(15), False)["flight"]
+    assert v["live"] is False and v["phase"] == "flying" and v["status"] == "In the air"
+    assert v["callsign"] == "SWA100"
+
+
+def test_in_the_air_uses_the_real_position_and_an_estimate():
+    c = save(fix(at(14, 20), 29.5, -81.0), fix(at(15, 0), 34.0, -78.0))
+    v = trip.flight_view(c, at(15, 0), False)
+    f = v["flight"]
+    assert f["live"] and f["phase"] == "flying"
+    assert f["plane"] == trip.xy(34.0, -78.0)
+    assert len(f["trail"]) == 4 and f["ahead"][0] == f["plane"]
+    lands = datetime.fromisoformat(f["lands"])
+    assert at(16, 15) < lands < at(17, 0)   # ~ 830 km to go at 450 kn, plus the approach
+    assert f["lands_label"] != "" and f["sched_lands_label"] == "4:45 PM"
+    assert f["leave"] == (lands - timedelta(minutes=20)).isoformat()
+    assert "live" in f["live_note"] and "adsb.lol" in f["live_note"]
+    assert v["headline"] == "In the air" and "35,000 ft" in v["sub"]
+
+
+def test_late_push_back_moves_the_landing():
+    c = save(fix(at(14, 25), 28.43, -81.31, ground=True, gs=0))
+    f = trip.flight_view(c, at(14, 30), False)["flight"]
+    assert f["phase"] == "before" and f["status"] == "At the gate"
+    assert datetime.fromisoformat(f["lands"]) == at(14, 30) + timedelta(hours=2, minutes=45)
+
+
+def test_landed_on_the_ground_at_the_end():
+    c = save(fix(at(14, 20), 29.5, -81.0), fix(at(16, 30), 42.0, -71.5, alt=3000),
+             fix(at(16, 41), 42.364, -71.005, ground=True, gs=20))
+    v = trip.flight_view(c, at(16, 50), False)
+    f = v["flight"]
+    assert f["phase"] == "landed" and f["status"] == "Landed"
+    assert f["lands_label"] == "4:41 PM" and v["headline"].startswith("Landed")
+    assert f["plane"] == f["to"]["xy"]
+
+
+def test_a_stale_position_is_carried_on_toward_the_airport():
+    c = save(fix(at(14, 20), 29.5, -81.0), fix(at(15, 0), 34.0, -78.0))
+    a = trip.flight_view(c, at(15, 0), False)["flight"]
+    b = trip.flight_view(c, at(15, 10), False)["flight"]
+    assert b["miles_left"] < a["miles_left"]
+    assert "10 min ago" in b["live_note"]
+
+
+def test_status_on_time_late_early():
+    s = at(16, 45)
+    assert trip._flight_status("flying", {"status": None}, s, s + timedelta(minutes=3)) == "On time"
+    assert trip._flight_status("flying", {"status": None}, s, s + timedelta(minutes=12)) == "Late 12 min"
+    assert trip._flight_status("flying", {"status": None}, s, s - timedelta(minutes=7)) == "Early 7 min"
+
+
+def test_a_new_flight_starts_fresh():
+    save(fix(at(15, 0), 34.0, -78.0))
+    other = dict(FLIGHT, number="WN 200")
+    assert fl.state_for(other, False)["fixes"] == []

@@ -748,10 +748,15 @@
       out += '<text x="' + p[0] + '" y="' + p[1] + '" font-size="' + fs + '" class="' + (sea ? 'tl sea' : 'tl') + '" text-anchor="middle" letter-spacing="' + (fs * 0.18) + '">' + l[0] + '</text>';
     });
     // the whole way, dashed; the part flown so far, solid
+    // live (app/flight_live.py): the line really flown, and the rest of the way from where it is now;
+    // until the feeds hear it, the schedule: the shortest route, solid as far as the clock says
     var n = f.route.length - 1, k = f.frac * n, i = Math.floor(k), flown = f.route.slice(0, i + 1);
     flown.push(f.plane);
-    out += '<polyline class="tahead" fill="none" stroke-width="' + (2.6 * u) + '" stroke-dasharray="' + (8 * u) + ' ' + (7 * u) + '" points="' + pts(f.route) + '"/>';
-    if (f.frac > 0) out += '<polyline class="tsailed" fill="none" stroke-width="' + (3.4 * u) + '" points="' + pts(flown) + '"/>';
+    var real = f.live && f.trail && f.trail.length > 1;
+    out += '<polyline class="tahead" fill="none" stroke-width="' + (2.6 * u) + '" stroke-dasharray="' + (8 * u) + ' ' + (7 * u) + '" points="' +
+      pts(real && f.ahead && f.ahead.length ? f.ahead : real && f.phase === 'landed' ? [] : f.route) + '"/>';
+    if (real) out += '<polyline class="tsailed" fill="none" stroke-width="' + (3.4 * u) + '" points="' + pts(f.trail) + '"/>';
+    else if (f.frac > 0) out += '<polyline class="tsailed" fill="none" stroke-width="' + (3.4 * u) + '" points="' + pts(flown) + '"/>';
     [f.from, f.to].forEach(function (a, j) {
       out += '<circle class="tport' + (j === 0 && f.frac > 0 ? ' past' : '') + '" cx="' + a.xy[0] + '" cy="' + a.xy[1] + '" r="' + (6.5 * u) + '" stroke-width="' + (2.6 * u) + '"/>';
       if (!mini) out += '<text class="tpl" x="' + (a.xy[0] + 11 * u) + '" y="' + (a.xy[1] + (j ? -6 : 14) * u) + '" font-size="' + (fs * 1.3) + '" stroke-width="' + (4 * u) + '">' + esc(a.name) + ' <tspan font-size="' + (fs * 0.95) + '">' + esc(a.code) + '</tspan></text>';
@@ -813,11 +818,11 @@
       '<div class="body"><div class="main trip-main">' +
       '<section class="card tmap-card" aria-label="Map"><div class="tmap-wrap">' + map + '</div>' +
       '<div class="tmap-foot"><span class="tkey">' + tripKey('sailed') + 'flown</span><span class="tkey">' + tripKey('ahead') + 'still to go</span>' +
-      '<span class="tkey">' + esc(f.from.code + ' → ' + f.to.code + ' · about ' + f.miles.toLocaleString() + ' miles · by the schedule') + '</span></div></section>' +
+      '<span class="tkey">' + esc(f.from.code + ' → ' + f.to.code + ' · about ' + f.miles.toLocaleString() + ' miles · ' + (f.live_note || 'by the schedule')) + '</span></div></section>' +
       '<div class="right-col fboard-col"><section class="fboard">' +
       '<div class="fb-head"><span>Arrivals</span><span>' + esc(f.to.name) + '</span></div>' +
       [['Flight', f.number || '—'], ['From', f.from.name], ['Departs', f.departs_label], ['Arrives', f.lands_label],
-       ['Status', f.phase === 'before' ? 'Scheduled' : f.phase === 'flying' ? 'In the air' : 'Arriving']].map(function (r) {
+       ['Status', f.status || (f.phase === 'before' ? 'Scheduled' : f.phase === 'flying' ? 'In the air' : 'Arriving')]].map(function (r) {
         return '<div class="fb-row"><span class="fb-k">' + r[0] + '</span><span class="board">' + flaps(r[1].replace(/\s?(AM|PM)$/i, function (x) { return x.trim().charAt(0); })) + '</span></div>';
       }).join('') +
       '<div class="fb-big"><span class="fb-k">' + (landed ? 'On the ground' : 'Lands in') + '</span>' + countdown(f.lands, 'Landed', 'xl') + '</div>' +
