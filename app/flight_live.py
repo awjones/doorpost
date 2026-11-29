@@ -29,6 +29,8 @@ AGENT = "Doorpost/2.0 (home photo frame; one flight, once a minute)"
 EVERY_S = 60
 BEFORE = timedelta(hours=1)        # start asking this long before take-off
 AFTER = timedelta(minutes=90)      # ...and stop this long after the (estimated) landing
+GRACE = timedelta(minutes=10)      # past take-off with nothing heard for this long: call it delayed
+LATE_MAX = timedelta(hours=6)      # ...for up to this long; after that, back to the schedule
 FRESH_MIN = 10                     # a position newer than this is live
 KEEP = 600                         # positions kept (10 hours at one a minute)
 AT_AIRPORT_KM = 12                 # on the ground this close to an airport = at that airport
@@ -150,7 +152,10 @@ def window(f: dict, tz, st: dict) -> tuple[datetime, datetime]:
     eta = st.get("eta")
     if eta:
         lands = max(lands, datetime.fromisoformat(eta))
-    return dep - BEFORE, lands + AFTER
+    end = lands + AFTER
+    if not st.get("fixes"):
+        end = max(end, dep + LATE_MAX)   # never heard yet: a delayed flight still gets watched
+    return dep - BEFORE, end
 
 
 class Poller:
@@ -200,6 +205,16 @@ def _ago(minutes: float) -> str:
     if minutes < 60:
         return f"{int(minutes)} min ago"
     return f"{int(minutes // 60)} hr {int(minutes % 60)} min ago"
+
+
+def delayed(f: dict, st: dict, now: datetime) -> bool:
+    """Past take-off, the feeds working (asked in the last 10 minutes), and the plane never heard: it hasn't
+    left. Planes in the air over the US are always heard, so silence means it's still at the gate."""
+    if st.get("fixes") or not st.get("last_try"):
+        return False
+    dep = datetime.fromisoformat(f["departs"]).replace(tzinfo=now.tzinfo)
+    tried = datetime.fromisoformat(st["last_try"])
+    return dep + GRACE <= now <= dep + LATE_MAX and now - tried <= timedelta(minutes=10)
 
 
 def live(f: dict, st: dict, now: datetime, ports: dict) -> Optional[dict]:

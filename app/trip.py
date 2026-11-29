@@ -979,6 +979,8 @@ def _flight_status(phase: str, lv: Optional[dict], sched: datetime, eta: datetim
     if lv and lv.get("status"):
         return lv["status"]
     if not lv:
+        if phase == "before" and eta > sched:
+            return "Delayed"
         return "Scheduled" if phase == "before" else "In the air" if phase == "flying" else "Arriving"
     late = round((eta - sched).total_seconds() / 60)
     return "On time" if abs(late) < 5 else f"Late {late} min" if late > 0 else f"Early {-late} min"
@@ -1011,6 +1013,9 @@ def flight_view(cfg: dict, now: datetime, demo: bool = False) -> dict:
             trail = [xy(*pa)] + trail + [xy(*pb)]
         heard = flight_live.ago(lv["age"])
         live_note = f"live · heard {heard} · {st.get('src') or 'ADS-B'}"
+    elif flight_live.callsign(f["number"]) and flight_live.delayed(f, st, now):
+        # past take-off and the feeds have never heard it: still on the ground, so landing slides back
+        lands, frac, phase, here = now + (sched - dep), 0.0, "before", pa
     else:
         lands = sched
         frac = max(0.0, min(1.0, (now - dep).total_seconds() / (lands - dep).total_seconds()))
@@ -1029,7 +1034,7 @@ def flight_view(cfg: dict, now: datetime, demo: bool = False) -> dict:
     label = f["number"] or "the flight"
     when = "today" if dep.date() == now.date() else DOW_LONG[dep.weekday()]
     if phase == "before":
-        late = lv and now > dep
+        late = now > dep
         headline = ("Flying home tonight" if dep.hour >= 17 else "Flying home today") if dep.date() == now.date() else f"Flying home {when}"
         sub = (f"{label} hasn't left {a[0]} yet · was due out at {_clock_dt(dep)}" if late
                else f"{label} takes off from {a[0]} at {_clock_dt(dep)}")

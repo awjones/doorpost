@@ -135,3 +135,21 @@ def test_a_new_flight_starts_fresh():
     save(fix(at(15, 0), 34.0, -78.0))
     other = dict(FLIGHT, number="WN 200")
     assert fl.state_for(other, False)["fixes"] == []
+
+
+def test_never_heard_past_take_off_reads_delayed():
+    c = save(last_try=at(14, 29).astimezone(timezone.utc).isoformat(timespec="seconds"))
+    v = trip.flight_view(c, at(14, 30), False)
+    f = v["flight"]
+    assert f["phase"] == "before" and f["status"] == "Delayed" and f["live"] is False
+    assert datetime.fromisoformat(f["lands"]) == at(14, 30) + timedelta(hours=2, minutes=45)
+    assert "hasn't left" in v["sub"]
+    # the poller keeps watching past the old window
+    start, end = fl.window(c["flight"], TZ, fl.state_for(c["flight"], False))
+    assert end >= at(19, 59)
+
+
+def test_silence_without_the_poller_running_keeps_the_schedule():
+    c = save()   # never asked the feeds: no reason to think it's late
+    f = trip.flight_view(c, at(14, 30), False)["flight"]
+    assert f["phase"] == "flying" and f["status"] == "In the air"
