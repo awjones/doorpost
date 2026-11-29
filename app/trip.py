@@ -250,7 +250,7 @@ def _leg_now(f: dict, a: dict, now: datetime, demo: bool) -> tuple:
         return base, (1, 1)
     tz = now.tzinfo
     for i, g in enumerate(legs):
-        fx = dict(base, **g)
+        fx = dict(base, **g, next_leg=legs[i + 1] if i + 1 < len(legs) else None)
         if i == len(legs) - 1:
             return fx, (i + 1, len(legs))
         st = flight_live.state_for(fx, demo)
@@ -263,7 +263,7 @@ def _leg_now(f: dict, a: dict, now: datetime, demo: bool) -> tuple:
         lv = flight_live.live(fx, st, now, airports()) if st.get("fixes") else None
         if (lv and lv["phase"] == "flying") or now < max(lands + timedelta(minutes=15), nxt - timedelta(minutes=30)):
             return fx, (i + 1, len(legs))
-    return dict(base, **legs[-1]), (len(legs), len(legs))
+    return dict(base, **legs[-1], next_leg=None), (len(legs), len(legs))
 
 
 def _also_flights(f: dict, now: datetime, demo: bool = False) -> list:
@@ -1069,7 +1069,14 @@ def _also_view(fx: dict, leg: tuple, cfg: dict, now: datetime, demo: bool, ports
     (live once heard, else the schedule); with no schedule, only once the live feeds hear it."""
     out = {"who": fx["who"], "number": fx["number"], "callsign": fx["slot"], "live": False, "plane": None, "angle": 0,
            "trail": [], "ahead": [], "phase": "waiting", "status": "Not heard yet", "lands": None, "lands_label": "",
-           "from": fx["from"], "to": fx["to"], "leg": leg[0], "legs": leg[1], "route": []}
+           "from": fx["from"], "to": fx["to"], "leg": leg[0], "legs": leg[1], "route": [],
+           "from_name": ports[fx["from"]][0], "to_name": ports[fx["to"]][0], "departs_label": "", "leave": None, "leave_label": "",
+           "sched_lands_label": "", "drive_min": fx["drive_min"], "curb_min": fx["curb_min"], "next": None}
+    nl = fx.get("next_leg")
+    if nl:   # a stop on the way: the next leg, for the board
+        nd = _local_dt(nl["departs"]).replace(tzinfo=now.tzinfo)
+        out["next"] = {"from": nl["from"], "to": nl["to"], "to_name": ports[nl["to"]][0], "departs": nd.isoformat(),
+                       "departs_label": _clock_dt(nd), "lands_label": _clock_dt(_local_dt(nl["lands"]).replace(tzinfo=now.tzinfo))}
     st = flight_live.state_for(fx, demo)
     if not fx.get("sched") and not st.get("fixes"):
         return out
@@ -1085,7 +1092,8 @@ def _also_view(fx: dict, leg: tuple, cfg: dict, now: datetime, demo: bool, ports
         ahead = []
     out.update(live=v["live"], plane=v["plane"], angle=v["angle"], trail=trail, ahead=ahead, phase=v["phase"],
                status=v["status"], lands=v["lands"], lands_label=v["lands_label"], route=v["route"],
-               from_xy=v["from"]["xy"], to_xy=v["to"]["xy"], to_name=v["to"]["name"])
+               from_xy=v["from"]["xy"], to_xy=v["to"]["xy"], to_name=v["to"]["name"], departs_label=v["departs_label"],
+               leave=v["leave"], leave_label=v["leave_label"], sched_lands_label=v["sched_lands_label"])
     return out
 
 

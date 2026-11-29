@@ -772,7 +772,7 @@
       if (o.ahead && o.ahead.length) out += '<polyline class="tahead also" fill="none" stroke-width="' + (2 * u) + '" stroke-dasharray="' + (5 * u) + ' ' + (6 * u) + '" points="' + pts(o.ahead) + '"/>';
       if (o.trail && o.trail.length > 1) out += '<polyline class="tsailed also" fill="none" stroke-width="' + (2.6 * u) + '" points="' + pts(o.trail) + '"/>';
       var q = o.plane, rr = (mini ? 1 : 1.25) * u, lab = o.who, w2 = lab.length * fs * (mini ? 0.72 : 0.62) + 16 * u, y2 = q[1] + 22 * u, x2 = q[0] + 14 * u;
-      out += '<g class="tme also"><g class="tplane" transform="translate(' + q[0] + ',' + q[1] + ') rotate(' + o.angle + ') scale(' + rr + ')"><path d="' + PLANE + '" stroke-width="' + (2.2 / (mini ? 1 : 1.25)) + '"/></g>' +
+      out += '<g class="tme also"><g class="tplane" transform="translate(' + q[0] + ',' + q[1] + ') rotate(' + o.angle + ') scale(' + rr + ')"><path d="' + PLANE + '" stroke-width="' + (mini ? 0.9 : 1.3) + '"/></g>' +
         '<g class="ttag"><rect x="' + x2 + '" y="' + y2 + '" width="' + w2 + '" height="' + (22 * u) + '" rx="' + (11 * u) + '"/>' +
         '<text x="' + (x2 + w2 / 2) + '" y="' + (y2 + 15.5 * u) + '" font-size="' + (fs * (mini ? 1.1 : 1)) + '" text-anchor="middle">' + esc(lab) + '</text></g></g>';
     });
@@ -823,31 +823,58 @@
       }
     });
   }
+  // The arrivals board: the flight home, or another flight watched with it (Settings "Also watching").
+  // A switch at the top picks; it shows the flight home until that's on the ground, then the next one still
+  // flying. A tap holds the choice for 3 minutes, then it goes back.
+  function boardPick(t, f, now) {
+    var also = f.also || [];
+    if (!also.length) return -1;
+    if (S.fbPick && now - S.fbPick.at < 180000 && S.fbPick.i < also.length) return S.fbPick.i;
+    if (f.phase !== 'landed') return -1;
+    for (var i = 0; i < also.length; i++) if (also[i].phase !== 'landed' || also[i].next) return i;
+    return -1;
+  }
+  function flightBoard(t, f, now) {
+    var also = f.also || [], pick = boardPick(t, f, now), o = pick < 0 ? null : also[pick];
+    var sw = also.length ? '<div class="fb-switch" role="tablist">' + [[-1, t.traveler, 'main']].concat(also.map(function (a, i) { return [i, a.who, 'also']; })).map(function (x) {
+      return '<button class="' + x[2] + (x[0] === pick ? ' on' : '') + '" data-act="fb-pick" data-i="' + x[0] + '" aria-selected="' + (x[0] === pick) + '"><i></i>' + esc(x[1]) + '</button>';
+    }).join('') + '</div>' : '';
+    var flap = function (v) { return flaps(String(v || '—').replace(/\s?(AM|PM)$/i, function (x) { return x.trim().charAt(0); })); };
+    var row = function (r) { return '<div class="fb-row"><span class="fb-k">' + r[0] + '</span><span class="board">' + flap(r[1]) + '</span></div>'; };
+    if (!o) {
+      var leaving = now < Date.parse(f.leave), landed = now >= Date.parse(f.lands);
+      return '<div class="fb-head"><span>Arrivals</span><span>' + esc(f.to.name) + '</span></div>' + sw +
+        [['Flight', f.number || '—'], ['From', f.from.name], ['Departs', f.departs_label], ['Arrives', f.lands_label],
+         ['Status', f.status || (f.phase === 'before' ? 'Scheduled' : f.phase === 'flying' ? 'In the air' : 'Arriving')]].map(row).join('') +
+        '<div class="fb-big"><span class="fb-k">' + (landed ? 'On the ground' : 'Lands in') + '</span>' + countdown(f.lands, 'Landed', 'xl') + '</div>' +
+        '<div class="fb-leave' + (leaving ? '' : ' now') + '"><span class="fb-k">Leave to pick up ' + esc(t.traveler) + '</span>' +
+        '<div class="fb-leave-row">' + countdown(f.leave, 'Go now', 'md') + '<span class="fb-at">at ' + esc(f.leave_label) + '</span></div>' +
+        '<span class="fb-note">' + f.drive_min + ' min drive · at the curb ' + f.curb_min + ' min after landing</span></div>';
+    }
+    var heard = o.plane || o.phase !== 'waiting', on = o.lands && now >= Date.parse(o.lands);
+    var html = '<div class="fb-head also"><span>Arrivals</span><span>' + esc(o.to_name) + '</span></div>' + sw +
+      [['Flight', o.number], ['From', o.from_name], ['Departs', o.departs_label], ['Arrives', o.lands_label], ['Status', o.status]].map(row).join('') +
+      (o.lands ? '<div class="fb-big"><span class="fb-k">' + (on ? 'On the ground in ' + esc(o.to_name) : 'Lands in ' + esc(o.to_name) + ' in') + '</span>' + countdown(o.lands, 'Landed', 'xl') + '</div>' : '');
+    if (o.next) html += '<div class="fb-leave also"><span class="fb-k">Then on to ' + esc(o.next.to_name) + '</span>' +
+      '<div class="fb-leave-row"><span class="board md">' + flap(o.next.departs_label) + '</span><span class="fb-at">lands ' + esc(o.next.lands_label) + '</span></div>' +
+      '<span class="fb-note">' + esc(o.number) + ' from ' + esc(o.next.from) + ', same flight number</span></div>';
+    else if (o.leave) html += '<div class="fb-leave also' + (now < Date.parse(o.leave) ? '' : ' now') + '"><span class="fb-k">Leave to pick up ' + esc(o.who) + '</span>' +
+      '<div class="fb-leave-row">' + countdown(o.leave, 'Go now', 'md') + '<span class="fb-at">at ' + esc(o.leave_label) + '</span></div>' +
+      '<span class="fb-note">' + o.drive_min + ' min drive · at the curb ' + o.curb_min + ' min after landing</span></div>';
+    else if (!heard) html += '<div class="fb-leave also"><span class="fb-k">Waiting to hear ' + esc(o.number) + '</span><span class="fb-note">Shows once the live feeds pick it up</span></div>';
+    return html;
+  }
   function renderFlight() {
     var t = S.data.trip, f = t.flight, c = clock(), now = Date.now() + S.skew;
     var right = '<div class="clock"><span class="t">' + c.t + '</span><span class="ap">' + c.ap + '</span></div><span class="vrule"></span>' +
       '<div class="count"><div class="big">' + esc(t.home) + '</div><div class="sm">' + esc(f.number || 'Flight home') + '</div></div>';
     var map = flightMap(t, S.tall ? 736 : 724, 560, {});
-    var leaving = now < Date.parse(f.leave), landed = now >= Date.parse(f.lands);
     var html = band(bandTitle(76, t.name, dateLabel()), right) +
       '<div class="body"><div class="main trip-main">' +
       '<section class="card tmap-card" aria-label="Map"><div class="tmap-wrap">' + map + '</div>' +
       '<div class="tmap-foot"><span class="tkey">' + tripKey('sailed') + 'flown</span><span class="tkey">' + tripKey('ahead') + 'still to go</span>' +
       '<span class="tkey">' + esc(f.from.code + ' → ' + f.to.code + ' · about ' + f.miles.toLocaleString() + ' miles · ' + (f.live_note || 'by the schedule')) + '</span></div></section>' +
-      '<div class="right-col fboard-col"><section class="fboard">' +
-      '<div class="fb-head"><span>Arrivals</span><span>' + esc(f.to.name) + '</span></div>' +
-      [['Flight', f.number || '—'], ['From', f.from.name], ['Departs', f.departs_label], ['Arrives', f.lands_label],
-       ['Status', f.status || (f.phase === 'before' ? 'Scheduled' : f.phase === 'flying' ? 'In the air' : 'Arriving')]].concat(
-       (f.also || []).map(function (o) {
-         var st = o.phase === 'landed' ? 'Landed' : o.lands_label;
-         return [esc(o.who), o.number.replace(/\s+/g, '') + (o.to && o.lands_label ? ' ' + o.to : '') + (st ? ' ' + st : '')];
-       })).map(function (r) {
-        return '<div class="fb-row"><span class="fb-k">' + r[0] + '</span><span class="board">' + flaps(r[1].replace(/\s?(AM|PM)$/i, function (x) { return x.trim().charAt(0); })) + '</span></div>';
-      }).join('') +
-      '<div class="fb-big"><span class="fb-k">' + (landed ? 'On the ground' : 'Lands in') + '</span>' + countdown(f.lands, 'Landed', 'xl') + '</div>' +
-      '<div class="fb-leave' + (leaving ? '' : ' now') + '"><span class="fb-k">Leave to pick up ' + esc(t.traveler) + '</span>' +
-      '<div class="fb-leave-row">' + countdown(f.leave, 'Go now', 'md') + '<span class="fb-at">at ' + esc(f.leave_label) + '</span></div>' +
-      '<span class="fb-note">' + f.drive_min + ' min drive · at the curb ' + f.curb_min + ' min after landing</span></div>' +
+      '<div class="right-col fboard-col"><section class="fboard">' + flightBoard(t, f, now) +
       '</section></div></div>' +
       '<nav class="nav">' + tabs('trip') + homebar() + '</nav></div>';
     setHTML($('screen-trip'), html);
@@ -2164,6 +2191,7 @@
       saveHome(); render();
     }
     else if (act === 'hchores') { S.home.chores = el.getAttribute('data-v'); saveHome(); render(); }
+    else if (act === 'fb-pick') { S.fbPick = { i: +el.getAttribute('data-i'), at: Date.now() + S.skew }; render(); }
     else if (act === 'trip-replay') tripReplay();
     else if (act === 'trip-far') tripFar();
     else if (act === 'trip-day') pickTripDay(el.getAttribute('data-day'));

@@ -855,6 +855,17 @@ button.dp-row.tap:active { background: var(--tile); }
 .fb-at { font-size: 18px; font-weight: 700; color: #E9E4D8; }
 .fb-note { font-size: 13px; color: #8C93A0; }
 .fb-leave.now { background: #3A1418; box-shadow: inset 0 0 0 2px var(--red); }
+/* the switch between the flight home and another watched with it: red for the flight home, gilt for the other */
+.fb-switch { display: flex; gap: 6px; padding: 3px; border-radius: 999px; background: #1E2125; }
+.fb-switch button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; border: 0; border-radius: 999px; padding: 7px 10px;
+  background: transparent; color: #8C93A0; font: 800 13px var(--sans); letter-spacing: .16em; text-transform: uppercase; cursor: pointer; }
+.fb-switch button i { width: 10px; height: 10px; border-radius: 50%; background: var(--red); }
+.fb-switch button.also i { background: var(--gilt); }
+.fb-switch button.on { background: #2B2F35; color: #F4F1EA; box-shadow: inset 0 0 0 1.5px var(--red); }
+.fb-switch button.also.on { box-shadow: inset 0 0 0 1.5px var(--gilt); }
+.fb-head.also span:last-child { color: var(--gilt); }
+.fb-leave.also { box-shadow: inset 3px 0 0 var(--gilt); }
+.fb-leave.also.now { background: #3A1418; box-shadow: inset 0 0 0 2px var(--red); }
 .fb-leave.now .board.md .flap { color: #FF6B78; }
 .hp-head .board .flap, .tmini-foot .board .flap, .hp-head .board .fsep, .tmini-foot .board .fsep { font-size: 15px; }
 .hp-head .board, .tmini-foot .board { vertical-align: middle; gap: 2px; }
