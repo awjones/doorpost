@@ -193,12 +193,38 @@ def clean_flight(f) -> dict:
         d = _local_dt(f.get(k))
         out[k] = d.strftime("%Y-%m-%dT%H:%M") if d else ""
     out["stay_awake"] = bool(f.get("stay_awake"))
+    out["also"] = clean_also(f.get("also"))
     for k, lo, hi in (("drive_min", 0, 240), ("curb_min", 0, 120)):
         try:
             out[k] = max(lo, min(hi, int(f.get(k, FLIGHT_DEFAULTS[k]))))
         except (TypeError, ValueError):
             out[k] = FLIGHT_DEFAULTS[k]
     return out
+
+
+def clean_also(v) -> list:
+    """Other flights watched alongside the flight home, on the same route: [{"who": "Pam", "number": "WN 209"}].
+    Takes that list, or the Settings text "Pam WN 209, Bob DL 12" (the flight number is the last two words)."""
+    if isinstance(v, str):
+        v = [x.strip() for x in v.replace(";", ",").replace("\n", ",").split(",")]
+    out = []
+    for a in (v if isinstance(v, list) else []):
+        if isinstance(a, str):
+            w = a.replace(":", " ").split()
+            num = " ".join(w[-2:]) if len(w) >= 2 and not flight_live.callsign(w[-1]) else (w[-1] if w else "")
+            a = {"who": " ".join(w[:len(w) - len(num.split())]), "number": num}
+        if not isinstance(a, dict):
+            continue
+        num = str(a.get("number") or "").strip()[:20]
+        if not flight_live.callsign(num):
+            continue
+        out.append({"who": str(a.get("who") or "").strip()[:24] or num, "number": num})
+    return out[:3]
+
+
+def _also_flights(f: dict) -> list:
+    """The other flights as flight dicts the live code takes: same route and schedule, own callsign and file."""
+    return [dict(f, number=a["number"], who=a["who"], slot=flight_live.callsign(a["number"])) for a in f.get("also") or []]
 
 
 def flight_awake(cfg: dict, now: datetime) -> bool:
@@ -708,6 +734,8 @@ class Checker:
             return
         if flight_ready(cfg):   # flying home: the ship's done; ask the ADS-B feeds where the plane is instead
             flight_live.POLLER.tick(cfg["flight"], now, services.settings.demo, airports())
+            for fx in _also_flights(cfg["flight"]):
+                flight_live.poller(fx["slot"]).tick(fx, now, services.settings.demo, airports())
         if flight_ready(cfg) or not showing(cfg, now.date()) or not (cfg.get("page_url") or api_key(store)):
             self.next_at = None
             return
@@ -986,6 +1014,39 @@ def _flight_status(phase: str, lv: Optional[dict], sched: datetime, eta: datetim
     return "On time" if abs(late) < 5 else f"Late {late} min" if late > 0 else f"Early {-late} min"
 
 
+def _plane_angle(track: float, here: tuple) -> float:
+    """The heading the plane reports, turned to the map (north is up; the map squeezes east-west a little)."""
+    t = math.radians(track)
+    return math.degrees(math.atan2(math.sin(t) * MAP["k"] / math.cos(math.radians(here[0])), math.cos(t)))
+
+
+def _also_view(fx: dict, now: datetime, demo: bool, ports: dict) -> dict:
+    """Another flight on the same route: shown only from the live feeds (its own schedule isn't known)."""
+    tz = now.tzinfo
+    st = flight_live.state_for(fx, demo)
+    lv = flight_live.live(fx, st, now, ports)
+    out = {"who": fx["who"], "number": fx["number"], "callsign": fx["slot"], "live": bool(lv), "plane": None,
+           "angle": 0, "trail": [], "ahead": [], "phase": "waiting", "status": "Not heard yet", "lands": None, "lands_label": "",
+           "live_note": None}
+    if not lv:
+        return out
+    b = ports[fx["to"]]
+    pa, pb = (ports[fx["from"]][1], ports[fx["from"]][2]), (b[1], b[2])
+    here, phase = lv["here"], lv["phase"]
+    trail = [xy(x["lat"], x["lon"]) for x in lv["fixes"] if not x.get("ground") or km((x["lat"], x["lon"]), pa) > 12]
+    if phase == "flying":
+        out["trail"] = [xy(*pa)] + trail + [xy(*here)]
+        out["ahead"] = [xy(*_great_circle(here, pb, i / 20)) for i in range(21)]
+        out["angle"] = round(_plane_angle(lv["track"], here), 1) if lv.get("track") is not None else 0
+    elif phase == "landed":
+        out["trail"] = [xy(*pa)] + trail + [xy(*pb)]
+    lands = datetime.fromisoformat(lv["eta"]).astimezone(tz)
+    status = lv.get("status") or ("In the air" if phase == "flying" else "Landed" if phase == "landed" else "At the gate")
+    out.update(plane=xy(*here), phase=phase, status=status, lands=lands.isoformat(), lands_label=_clock_dt(lands),
+               live_note=f"heard {flight_live.ago(lv['age'])}")
+    return out
+
+
 def flight_view(cfg: dict, now: datetime, demo: bool = False) -> dict:
     """The flight home: the plane where the ADS-B feeds last heard it (app/flight_live.py), or, until they
     hear it, where the schedule puts it; and the times to count down to (landing, and leaving the house)."""
@@ -1065,6 +1126,8 @@ def flight_view(cfg: dict, now: datetime, demo: bool = False) -> dict:
             "drive_min": f["drive_min"], "curb_min": f["curb_min"],
             # from 2 hours before take-off to 1 hour after landing the frame stays awake on the flight (no night screen)
             "awake": flight_awake(cfg, now), "stay_awake": f["stay_awake"],
+            # other flights on the same route, from the live feeds only
+            "also": [_also_view(fx, now, demo, ports) for fx in _also_flights(f)],
         },
     }
 

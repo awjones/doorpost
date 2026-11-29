@@ -761,6 +761,16 @@
       out += '<circle class="tport' + (j === 0 && f.frac > 0 ? ' past' : '') + '" cx="' + a.xy[0] + '" cy="' + a.xy[1] + '" r="' + (6.5 * u) + '" stroke-width="' + (2.6 * u) + '"/>';
       if (!mini) out += '<text class="tpl" x="' + (a.xy[0] + 11 * u) + '" y="' + (a.xy[1] + (j ? -6 : 14) * u) + '" font-size="' + (fs * 1.3) + '" stroke-width="' + (4 * u) + '">' + esc(a.name) + ' <tspan font-size="' + (fs * 0.95) + '">' + esc(a.code) + '</tspan></text>';
     });
+    // other flights on the same route (Settings: "Also watching"), live only, drawn under the main plane
+    (f.also || []).forEach(function (o) {
+      if (!o.plane) return;
+      if (o.ahead && o.ahead.length) out += '<polyline class="tahead also" fill="none" stroke-width="' + (2 * u) + '" stroke-dasharray="' + (5 * u) + ' ' + (6 * u) + '" points="' + pts(o.ahead) + '"/>';
+      if (o.trail && o.trail.length > 1) out += '<polyline class="tsailed also" fill="none" stroke-width="' + (2.6 * u) + '" points="' + pts(o.trail) + '"/>';
+      var q = o.plane, rr = (mini ? 1 : 1.25) * u, lab = o.who, w2 = lab.length * fs * (mini ? 0.72 : 0.62) + 16 * u, y2 = q[1] + 22 * u, x2 = q[0] + 14 * u;
+      out += '<g class="tme also"><g class="tplane" transform="translate(' + q[0] + ',' + q[1] + ') rotate(' + o.angle + ') scale(' + rr + ')"><path d="' + PLANE + '" stroke-width="' + (2.2 / (mini ? 1 : 1.25)) + '"/></g>' +
+        '<g class="ttag"><rect x="' + x2 + '" y="' + y2 + '" width="' + w2 + '" height="' + (22 * u) + '" rx="' + (11 * u) + '"/>' +
+        '<text x="' + (x2 + w2 / 2) + '" y="' + (y2 + 15.5 * u) + '" font-size="' + (fs * (mini ? 1.1 : 1)) + '" text-anchor="middle">' + esc(lab) + '</text></g></g>';
+    });
     var p = f.plane, r = (mini ? 1.15 : 1.5) * u;
     out += '<g class="tme"><circle class="tpulse" cx="' + p[0] + '" cy="' + p[1] + '" r="' + (26 * u) + '"/>' +
       '<g class="tplane" transform="translate(' + p[0] + ',' + p[1] + ') rotate(' + f.angle + ') scale(' + r + ')"><path d="' + PLANE + '" stroke-width="' + (2.2 / (mini ? 1.15 : 1.5)) + '"/></g>';
@@ -822,7 +832,11 @@
       '<div class="right-col fboard-col"><section class="fboard">' +
       '<div class="fb-head"><span>Arrivals</span><span>' + esc(f.to.name) + '</span></div>' +
       [['Flight', f.number || '—'], ['From', f.from.name], ['Departs', f.departs_label], ['Arrives', f.lands_label],
-       ['Status', f.status || (f.phase === 'before' ? 'Scheduled' : f.phase === 'flying' ? 'In the air' : 'Arriving')]].map(function (r) {
+       ['Status', f.status || (f.phase === 'before' ? 'Scheduled' : f.phase === 'flying' ? 'In the air' : 'Arriving')]].concat(
+       (f.also || []).map(function (o) {
+         var st = o.phase === 'flying' ? o.lands_label : o.phase === 'landed' ? 'Landed' : o.phase === 'before' ? 'Gate' : '';
+         return [esc(o.who), o.number + (st ? ' ' + st : '')];
+       })).map(function (r) {
         return '<div class="fb-row"><span class="fb-k">' + r[0] + '</span><span class="board">' + flaps(r[1].replace(/\s?(AM|PM)$/i, function (x) { return x.trim().charAt(0); })) + '</span></div>';
       }).join('') +
       '<div class="fb-big"><span class="fb-k">' + (landed ? 'On the ground' : 'Lands in') + '</span>' + countdown(f.lands, 'Landed', 'xl') + '</div>' +

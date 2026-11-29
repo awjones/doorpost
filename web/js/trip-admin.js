@@ -70,11 +70,13 @@
     };
     var chk = function (k, label) { return '<label class="f check"><input type="checkbox" data-trf="' + k + '"' + (F[k] ? ' checked' : '') + '> ' + label + '</label>'; };
     var fin = function (k, type, extra) { return '<input type="' + type + '" data-trf="' + k + '" value="' + esc(F[k]) + '"' + (extra || '') + '>'; };
-    return '<p class="help">Turn this on and the map follows the flight home instead of the ship: the plane at where the schedule puts it, a countdown to landing ' +
-      'and a smaller one for when to leave for the airport. Nothing is looked up online, so <b>if the flight is late, change the landing time here</b>.</p>' +
+    var also = (F.also || []).map(function (a) { return typeof a === 'string' ? a : a.who + ' ' + a.number; }).join(', ');
+    return '<p class="help">Turn this on and the map follows the flight home instead of the ship, with a countdown to landing ' +
+      'and a smaller one for when to leave for the airport. Once the plane is broadcasting, its real position and landing estimate come from the open ADS-B feeds; until then, the schedule here.</p>' +
       '<div class="row">' + chk('on', 'Show the flight home') + chk('stay_awake', 'Keep night mode off tonight (until 6 AM)') + '</div>' +
       '<div class="row">' + f('Flight', fin('number', 'text', ' placeholder="AB 123" maxlength="20"')) + f('From', ap('from')) + f('To', ap('to')) + '</div>' +
       '<div class="row">' + f('Takes off (local time)', fin('departs', 'datetime-local')) + f('Lands (local time)', fin('lands', 'datetime-local')) + '</div>' +
+      '<div class="row">' + f('Also watching (same route): name and flight, commas between', '<input type="text" data-trf="also" value="' + esc(also) + '" placeholder="Pam WN 209">') + '</div>' +
       '<div class="row">' + f('Drive to the airport (minutes)', fin('drive_min', 'number', ' min="0" max="240"')) + f('At the curb, minutes after landing', fin('curb_min', 'number', ' min="0" max="120"')) + '</div>' +
       '<p class="help">Leave at: the landing time, plus the minutes to the curb, minus the drive.' + (T.preview && T.preview.flight ? ' Right now that’s <b>' + esc(T.preview.flight.leave_label) + '</b>.' : '') + '</p>';
   }

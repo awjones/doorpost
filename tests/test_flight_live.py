@@ -153,3 +153,24 @@ def test_silence_without_the_poller_running_keeps_the_schedule():
     c = save()   # never asked the feeds: no reason to think it's late
     f = trip.flight_view(c, at(14, 30), False)["flight"]
     assert f["phase"] == "flying" and f["status"] == "In the air"
+
+
+def test_also_watching_parses_the_settings_text():
+    assert trip.clean_also("Pam WN 209, Bob: DL 12") == [{"who": "Pam", "number": "WN 209"}, {"who": "Bob", "number": "DL 12"}]
+    assert trip.clean_also("Pam WN209") == [{"who": "Pam", "number": "WN209"}]
+    assert trip.clean_also([{"who": "Pam", "number": "WN 209"}, {"number": "nope"}]) == [{"who": "Pam", "number": "WN 209"}]
+    assert trip.clean_also("") == []
+
+
+def test_another_flight_shows_only_once_heard():
+    c = cfg(also="Pam WN 209")
+    f = trip.flight_view(c, at(15, 0), False)["flight"]
+    assert f["also"][0]["who"] == "Pam" and f["also"][0]["plane"] is None and f["also"][0]["status"] == "Not heard yet"
+    fx = trip._also_flights(c["flight"])[0]
+    assert fx["slot"] == "SWA209"
+    st = {"key": fl._key(fx), "fixes": [fix(at(14, 40), 29.0, -81.0), fix(at(15, 0), 33.0, -79.0)], "src": "adsb.lol"}
+    fl._write(False, st, "SWA209")
+    o = trip.flight_view(c, at(15, 0), False)["flight"]["also"][0]
+    assert o["live"] and o["phase"] == "flying" and o["plane"] == trip.xy(33.0, -79.0) and o["lands_label"]
+    # the main flight's file is untouched
+    assert fl.read(False).get("fixes") in (None, [])

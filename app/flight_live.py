@@ -109,19 +109,20 @@ def fetch(cs: str, now_utc: Optional[datetime] = None, opener=urllib.request.url
 
 # ---------------- the saved positions ----------------
 
-def _path(demo: bool):
-    return DATA_DIR / ("flight-live.demo.json" if demo else "flight-live.json")
+def _path(demo: bool, slot: str = ""):
+    """flight-live.json for the flight home; flight-live-<callsign>.json for each other flight watched with it."""
+    return DATA_DIR / ("flight-live" + (f"-{slot}" if slot else "") + (".demo" if demo else "") + ".json")
 
 
-def read(demo: bool) -> dict:
+def read(demo: bool, slot: str = "") -> dict:
     try:
-        return json.loads(_path(demo).read_text())
+        return json.loads(_path(demo, slot).read_text())
     except (OSError, ValueError):
         return {}
 
 
-def _write(demo: bool, st: dict) -> None:
-    p = _path(demo)
+def _write(demo: bool, st: dict, slot: str = "") -> None:
+    p = _path(demo, slot)
     tmp = p.with_suffix(".tmp")
     tmp.write_text(json.dumps(st))
     tmp.replace(p)
@@ -133,7 +134,7 @@ def _key(f: dict) -> str:
 
 def state_for(f: dict, demo: bool) -> dict:
     """The saved positions for this flight (a different flight or date starts fresh)."""
-    st = read(demo)
+    st = read(demo, f.get("slot", ""))
     return st if st.get("key") == _key(f) else {"key": _key(f), "fixes": []}
 
 
@@ -142,7 +143,7 @@ def record(f: dict, demo: bool, fix: Optional[dict], src: str, err: str, now_utc
     st.update({"last_try": now_utc.isoformat(timespec="seconds"), "last_error": err or None, "src": src or st.get("src")})
     if fix and not (st["fixes"] and st["fixes"][-1]["at"] >= fix["at"]):
         st["fixes"] = (st["fixes"] + [fix])[-KEEP:]
-    _write(demo, st)
+    _write(demo, st, f.get("slot", ""))
     return st
 
 
@@ -186,7 +187,7 @@ class Poller:
                     st2["eta"] = lv.get("eta")
                     if lv["phase"] == "landed" and lv.get("landed_at"):
                         st2["landed_at"] = lv["landed_at"]
-                    _write(demo, st2)
+                    _write(demo, st2, f.get("slot", ""))
             except Exception:
                 log.exception("flight live check failed")
             finally:
@@ -195,6 +196,11 @@ class Poller:
 
 
 POLLER = Poller()
+OTHERS: dict = {}   # one Poller for each other flight watched alongside, by callsign
+
+
+def poller(slot: str = "") -> Poller:
+    return OTHERS.setdefault(slot, Poller()) if slot else POLLER
 
 
 # ---------------- what the positions say ----------------
