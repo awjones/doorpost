@@ -653,6 +653,7 @@
     if (t.flight) {
       t.flight.route.forEach(function (p, i) { if (i % 4 === 0) pts.push(p); });
       pts.push(t.flight.to.xy);
+      (t.flight.also || []).forEach(function (o) { [o.from_xy, o.to_xy, o.plane].forEach(function (q) { if (q) pts.push(q); }); });
       var bx = 1e9, by = 1e9, bx1 = -1e9, by1 = -1e9;
       pts.forEach(function (p) { bx = Math.min(bx, p[0]); by = Math.min(by, p[1]); bx1 = Math.max(bx1, p[0]); by1 = Math.max(by1, p[1]); });
       var fw = bx1 - bx + 260, fh = by1 - by + 120;
@@ -764,6 +765,10 @@
     // other flights on the same route (Settings: "Also watching"), live only, drawn under the main plane
     (f.also || []).forEach(function (o) {
       if (!o.plane) return;
+      [o.from_xy, o.to_xy].forEach(function (q) {
+        if (q && !(Math.abs(q[0] - f.from.xy[0]) < 1 && Math.abs(q[1] - f.from.xy[1]) < 1) && !(Math.abs(q[0] - f.to.xy[0]) < 1 && Math.abs(q[1] - f.to.xy[1]) < 1))
+          out += '<circle class="tport also" cx="' + q[0] + '" cy="' + q[1] + '" r="' + (5 * u) + '" stroke-width="' + (2.2 * u) + '"/>';
+      });
       if (o.ahead && o.ahead.length) out += '<polyline class="tahead also" fill="none" stroke-width="' + (2 * u) + '" stroke-dasharray="' + (5 * u) + ' ' + (6 * u) + '" points="' + pts(o.ahead) + '"/>';
       if (o.trail && o.trail.length > 1) out += '<polyline class="tsailed also" fill="none" stroke-width="' + (2.6 * u) + '" points="' + pts(o.trail) + '"/>';
       var q = o.plane, rr = (mini ? 1 : 1.25) * u, lab = o.who, w2 = lab.length * fs * (mini ? 0.72 : 0.62) + 16 * u, y2 = q[1] + 22 * u, x2 = q[0] + 14 * u;
@@ -834,8 +839,8 @@
       [['Flight', f.number || '—'], ['From', f.from.name], ['Departs', f.departs_label], ['Arrives', f.lands_label],
        ['Status', f.status || (f.phase === 'before' ? 'Scheduled' : f.phase === 'flying' ? 'In the air' : 'Arriving')]].concat(
        (f.also || []).map(function (o) {
-         var st = o.phase === 'flying' ? o.lands_label : o.phase === 'landed' ? 'Landed' : o.phase === 'before' ? 'Gate' : '';
-         return [esc(o.who), o.number + (st ? ' ' + st : '')];
+         var st = o.phase === 'landed' ? 'Landed' : o.lands_label;
+         return [esc(o.who), o.number.replace(/\s+/g, '') + (o.to && o.lands_label ? ' ' + o.to : '') + (st ? ' ' + st : '')];
        })).map(function (r) {
         return '<div class="fb-row"><span class="fb-k">' + r[0] + '</span><span class="board">' + flaps(r[1].replace(/\s?(AM|PM)$/i, function (x) { return x.trim().charAt(0); })) + '</span></div>';
       }).join('') +

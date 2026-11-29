@@ -156,9 +156,9 @@ def test_silence_without_the_poller_running_keeps_the_schedule():
 
 
 def test_also_watching_parses_the_settings_text():
-    assert trip.clean_also("Pam WN 209, Bob: DL 12") == [{"who": "Pam", "number": "WN 209"}, {"who": "Bob", "number": "DL 12"}]
-    assert trip.clean_also("Pam WN209") == [{"who": "Pam", "number": "WN209"}]
-    assert trip.clean_also([{"who": "Pam", "number": "WN 209"}, {"number": "nope"}]) == [{"who": "Pam", "number": "WN 209"}]
+    assert trip.clean_also("Pam WN 209, Bob: DL 12") == [{"who": "Pam", "number": "WN 209", "legs": []}, {"who": "Bob", "number": "DL 12", "legs": []}]
+    assert trip.clean_also("Pam WN209") == [{"who": "Pam", "number": "WN209", "legs": []}]
+    assert trip.clean_also([{"who": "Pam", "number": "WN 209"}, {"number": "nope"}]) == [{"who": "Pam", "number": "WN 209", "legs": []}]
     assert trip.clean_also("") == []
 
 
@@ -166,7 +166,7 @@ def test_another_flight_shows_only_once_heard():
     c = cfg(also="Pam WN 209")
     f = trip.flight_view(c, at(15, 0), False)["flight"]
     assert f["also"][0]["who"] == "Pam" and f["also"][0]["plane"] is None and f["also"][0]["status"] == "Not heard yet"
-    fx = trip._also_flights(c["flight"])[0]
+    fx = trip._also_flights(c["flight"], at(15, 0))[0][0]
     assert fx["slot"] == "SWA209"
     st = {"key": fl._key(fx), "fixes": [fix(at(14, 40), 29.0, -81.0), fix(at(15, 0), 33.0, -79.0)], "src": "adsb.lol"}
     fl._write(False, st, "SWA209")
@@ -174,3 +174,18 @@ def test_another_flight_shows_only_once_heard():
     assert o["live"] and o["phase"] == "flying" and o["plane"] == trip.xy(33.0, -79.0) and o["lands_label"]
     # the main flight's file is untouched
     assert fl.read(False).get("fixes") in (None, [])
+
+
+def test_another_flight_with_stops_follows_its_legs():
+    legs = [{"from": "MCO", "to": "BWI", "departs": "2027-11-28T16:17", "lands": "2027-11-28T18:29"},
+            {"from": "BWI", "to": "BOS", "departs": "2027-11-28T19:10", "lands": "2027-11-28T21:00"}]
+    c = cfg(also=[{"who": "Pam", "number": "WN 209", "legs": legs}])
+    assert c["flight"]["also"][0]["legs"][1]["to"] == "BOS"
+    o = trip.flight_view(c, at(17, 20), False)["flight"]["also"][0]
+    assert (o["to"], o["leg"], o["phase"], o["lands_label"]) == ("BWI", 1, "flying", "6:29 PM") and o["plane"] and o["trail"]
+    o = trip.flight_view(c, at(18, 50), False)["flight"]["also"][0]   # on the ground in Baltimore, the next leg's turn
+    assert (o["from"], o["to"], o["leg"], o["phase"]) == ("BWI", "BOS", 2, "before")
+    o = trip.flight_view(c, at(20, 0), False)["flight"]["also"][0]
+    assert o["phase"] == "flying" and o["lands_label"] == "9:00 PM"
+    # Settings sends the text back with the legs kept
+    assert trip.clean_also([{"text": "Pam WN 209", "legs": legs}])[0]["legs"][0]["from"] == "MCO"

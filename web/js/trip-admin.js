@@ -140,6 +140,13 @@
     Array.prototype.forEach.call(r.querySelectorAll('[data-trf]'), function (el) {
       var k = el.getAttribute('data-trf');
       D.flight[k] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? +el.value : el.value;
+      if (k === 'also') {   // keep each flight's stops (legs) when its name and number are still in the box
+        var was = (T && T.flight && T.flight.also) || [];
+        D.flight.also = el.value.split(/[,;\n]/).map(function (x) { return x.trim(); }).filter(Boolean).map(function (x) {
+          var m = was.filter(function (a) { return typeof a === 'object' && x.replace(/\s+/g, '').toUpperCase().slice(-a.number.replace(/\s+/g, '').length) === a.number.replace(/\s+/g, '').toUpperCase(); })[0];
+          return { text: x, legs: m ? m.legs : [] };
+        });
+      }
     });
     Array.prototype.forEach.call(r.querySelectorAll('[data-tr-row]'), function (row) {
       var p = D.ports[+row.getAttribute('data-tr-row')];

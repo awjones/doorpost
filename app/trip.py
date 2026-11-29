@@ -202,29 +202,73 @@ def clean_flight(f) -> dict:
     return out
 
 
+def _who_number(text: str) -> tuple:
+    w = text.replace(":", " ").split()
+    num = " ".join(w[-2:]) if len(w) >= 2 and not flight_live.callsign(w[-1]) else (w[-1] if w else "")
+    return " ".join(w[:len(w) - len(num.split())]), num
+
+
 def clean_also(v) -> list:
-    """Other flights watched alongside the flight home, on the same route: [{"who": "Pam", "number": "WN 209"}].
-    Takes that list, or the Settings text "Pam WN 209, Bob DL 12" (the flight number is the last two words)."""
+    """Other flights watched alongside the flight home: [{"who": "Pam", "number": "WN 209", "legs": [...]}].
+    legs (optional): [{"from": "FLL", "to": "BWI", "departs": "2026-11-29T16:17", "lands": "2026-11-29T18:29"}, ...],
+    one per stop under the same flight number. With no legs it's the flight home's route, shown from the live feeds only.
+    Takes that list, or the Settings text "Pam WN 209, Bob DL 12" (the flight number is the last two words); a
+    {"text": ..., "legs": [...]} entry is that text with its legs kept (what Settings sends back)."""
     if isinstance(v, str):
         v = [x.strip() for x in v.replace(";", ",").replace("\n", ",").split(",")]
+    ports = airports()
     out = []
     for a in (v if isinstance(v, list) else []):
         if isinstance(a, str):
-            w = a.replace(":", " ").split()
-            num = " ".join(w[-2:]) if len(w) >= 2 and not flight_live.callsign(w[-1]) else (w[-1] if w else "")
-            a = {"who": " ".join(w[:len(w) - len(num.split())]), "number": num}
+            a = {"text": a}
         if not isinstance(a, dict):
             continue
+        if "text" in a:
+            who, num = _who_number(str(a.get("text") or ""))
+            a = dict(a, who=who, number=num)
         num = str(a.get("number") or "").strip()[:20]
         if not flight_live.callsign(num):
             continue
-        out.append({"who": str(a.get("who") or "").strip()[:24] or num, "number": num})
+        legs = []
+        for g in (a.get("legs") if isinstance(a.get("legs"), list) else [])[:4]:
+            if not isinstance(g, dict):
+                continue
+            fr, to = str(g.get("from") or "").upper(), str(g.get("to") or "").upper()
+            d, l = _local_dt(g.get("departs")), _local_dt(g.get("lands"))
+            if fr in ports and to in ports and d and l and l > d:
+                legs.append({"from": fr, "to": to, "departs": d.strftime("%Y-%m-%dT%H:%M"), "lands": l.strftime("%Y-%m-%dT%H:%M")})
+        out.append({"who": str(a.get("who") or "").strip()[:24] or num, "number": num, "legs": legs})
     return out[:3]
 
 
-def _also_flights(f: dict) -> list:
-    """The other flights as flight dicts the live code takes: same route and schedule, own callsign and file."""
-    return [dict(f, number=a["number"], who=a["who"], slot=flight_live.callsign(a["number"])) for a in f.get("also") or []]
+def _leg_now(f: dict, a: dict, now: datetime, demo: bool) -> tuple:
+    """The leg of another flight to show now, as a flight dict the live code takes, and (n, of)."""
+    cs = flight_live.callsign(a["number"])
+    base = dict(f, number=a["number"], who=a["who"], slot=cs, also=[], sched=bool(a.get("legs")))
+    legs = a.get("legs") or []
+    if not legs:
+        return base, (1, 1)
+    tz = now.tzinfo
+    for i, g in enumerate(legs):
+        fx = dict(base, **g)
+        if i == len(legs) - 1:
+            return fx, (i + 1, len(legs))
+        st = flight_live.state_for(fx, demo)
+        lands = _local_dt(g["lands"]).replace(tzinfo=tz)
+        nxt = _local_dt(legs[i + 1]["departs"]).replace(tzinfo=tz)
+        if st.get("landed_at"):
+            if now < datetime.fromisoformat(st["landed_at"]).astimezone(tz) + timedelta(minutes=10):
+                return fx, (i + 1, len(legs))
+            continue
+        lv = flight_live.live(fx, st, now, airports()) if st.get("fixes") else None
+        if (lv and lv["phase"] == "flying") or now < max(lands + timedelta(minutes=15), nxt - timedelta(minutes=30)):
+            return fx, (i + 1, len(legs))
+    return dict(base, **legs[-1]), (len(legs), len(legs))
+
+
+def _also_flights(f: dict, now: datetime, demo: bool = False) -> list:
+    """The other flights, each as the leg to watch now (own callsign and file)."""
+    return [_leg_now(f, a, now, demo) for a in f.get("also") or []]
 
 
 def flight_awake(cfg: dict, now: datetime) -> bool:
@@ -734,7 +778,7 @@ class Checker:
             return
         if flight_ready(cfg):   # flying home: the ship's done; ask the ADS-B feeds where the plane is instead
             flight_live.POLLER.tick(cfg["flight"], now, services.settings.demo, airports())
-            for fx in _also_flights(cfg["flight"]):
+            for fx, _leg in _also_flights(cfg["flight"], now, services.settings.demo):
                 flight_live.poller(fx["slot"]).tick(fx, now, services.settings.demo, airports())
         if flight_ready(cfg) or not showing(cfg, now.date()) or not (cfg.get("page_url") or api_key(store)):
             self.next_at = None
@@ -1020,30 +1064,28 @@ def _plane_angle(track: float, here: tuple) -> float:
     return math.degrees(math.atan2(math.sin(t) * MAP["k"] / math.cos(math.radians(here[0])), math.cos(t)))
 
 
-def _also_view(fx: dict, now: datetime, demo: bool, ports: dict) -> dict:
-    """Another flight on the same route: shown only from the live feeds (its own schedule isn't known)."""
-    tz = now.tzinfo
+def _also_view(fx: dict, leg: tuple, cfg: dict, now: datetime, demo: bool, ports: dict) -> dict:
+    """Another flight on the map and the board. With its schedule (legs), worked out just like the flight home
+    (live once heard, else the schedule); with no schedule, only once the live feeds hear it."""
+    out = {"who": fx["who"], "number": fx["number"], "callsign": fx["slot"], "live": False, "plane": None, "angle": 0,
+           "trail": [], "ahead": [], "phase": "waiting", "status": "Not heard yet", "lands": None, "lands_label": "",
+           "from": fx["from"], "to": fx["to"], "leg": leg[0], "legs": leg[1], "route": []}
     st = flight_live.state_for(fx, demo)
-    lv = flight_live.live(fx, st, now, ports)
-    out = {"who": fx["who"], "number": fx["number"], "callsign": fx["slot"], "live": bool(lv), "plane": None,
-           "angle": 0, "trail": [], "ahead": [], "phase": "waiting", "status": "Not heard yet", "lands": None, "lands_label": "",
-           "live_note": None}
-    if not lv:
+    if not fx.get("sched") and not st.get("fixes"):
         return out
-    b = ports[fx["to"]]
-    pa, pb = (ports[fx["from"]][1], ports[fx["from"]][2]), (b[1], b[2])
-    here, phase = lv["here"], lv["phase"]
-    trail = [xy(x["lat"], x["lon"]) for x in lv["fixes"] if not x.get("ground") or km((x["lat"], x["lon"]), pa) > 12]
-    if phase == "flying":
-        out["trail"] = [xy(*pa)] + trail + [xy(*here)]
-        out["ahead"] = [xy(*_great_circle(here, pb, i / 20)) for i in range(21)]
-        out["angle"] = round(_plane_angle(lv["track"], here), 1) if lv.get("track") is not None else 0
-    elif phase == "landed":
-        out["trail"] = [xy(*pa)] + trail + [xy(*pb)]
-    lands = datetime.fromisoformat(lv["eta"]).astimezone(tz)
-    status = lv.get("status") or ("In the air" if phase == "flying" else "Landed" if phase == "landed" else "At the gate")
-    out.update(plane=xy(*here), phase=phase, status=status, lands=lands.isoformat(), lands_label=_clock_dt(lands),
-               live_note=f"heard {flight_live.ago(lv['age'])}")
+    v = flight_view(dict(cfg, flight=fx), now, demo)["flight"]
+    if not fx.get("sched") and not v["live"]:
+        return out
+    trail, ahead = v["trail"], v["ahead"]
+    if not v["live"]:   # by the schedule: solid as far as the clock says, dashed the whole way
+        n = len(v["route"]) - 1
+        trail = v["route"][:int(v["frac"] * n) + 1] + [v["plane"]] if v["frac"] > 0 else []
+        ahead = v["route"] if v["phase"] != "landed" else []
+    elif v["phase"] == "landed":
+        ahead = []
+    out.update(live=v["live"], plane=v["plane"], angle=v["angle"], trail=trail, ahead=ahead, phase=v["phase"],
+               status=v["status"], lands=v["lands"], lands_label=v["lands_label"], route=v["route"],
+               from_xy=v["from"]["xy"], to_xy=v["to"]["xy"], to_name=v["to"]["name"])
     return out
 
 
@@ -1127,7 +1169,7 @@ def flight_view(cfg: dict, now: datetime, demo: bool = False) -> dict:
             # from 2 hours before take-off to 1 hour after landing the frame stays awake on the flight (no night screen)
             "awake": flight_awake(cfg, now), "stay_awake": f["stay_awake"],
             # other flights on the same route, from the live feeds only
-            "also": [_also_view(fx, now, demo, ports) for fx in _also_flights(f)],
+            "also": [_also_view(fx, leg, cfg, now, demo, ports) for fx, leg in _also_flights(f, now, demo)],
         },
     }
 
