@@ -141,7 +141,7 @@ def apply(payload: dict, profile: dict, settings, now) -> dict:
     p["frame"]["look_date_style"] = look.get("date_style", "short")
     p["frame"]["look_monogram"] = look.get("monogram", "image")
     p["frame"]["look_picture_fit"] = dict(look.get("picture_fit") or {})
-    if profile["night"]:
+    if profile["night"] and not ((payload.get("trip") or {}).get("flight") or {}).get("awake"):   # flying home tonight: stay up
         p["is_night"] = is_night(now, profile["night"]["start"], profile["night"]["end"])
     if profile["kids"]:
         p["kids"] = [k for k in payload["kids"] if k["id"] in profile["kids"]]

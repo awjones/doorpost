@@ -139,6 +139,29 @@ the whole trip:
 The positions are in `data/trip-track.json`. Changing the ship sets the old line
 aside as `data/trip-track-<mmsi>.json` instead of deleting it.
 
+## The flight home
+
+When the cruise is over, the same map can follow the flight home. In
+**Settings › Cruise ship tracker › The flight home**, check **Show the flight
+home** and fill in the flight number, the airports, and the take-off and landing
+times (local time). The frame then shows:
+
+- the plane on the shortest route between the airports, at the spot the
+  schedule puts it, with the flown part solid and the rest dashed;
+- a split-flap arrivals board with the flight, its times and its status, a big
+  **Lands in** countdown, and a smaller **Leave to pick up** countdown. The leave
+  time is the landing time plus the minutes to the curb, minus the drive;
+- on Today, a small map beside a small flap board.
+
+From 2 hours before take-off to 1 hour after landing, the frame stays awake and
+the flight board is its home screen. With **Keep night mode off tonight**
+checked, that runs until 6 AM. The hourly ship checks stop while the flight is
+on, and the trip hides by itself once the flight's night is over.
+
+Nothing is looked up online: the plane and the countdowns follow the schedule.
+**If the flight is late, change the landing time.** Turning the flight off
+brings back the cruise map, with its saved positions.
+
 ## Limits
 
 - The map covers about 8° to 33° north and 58° to 98° west. A ship outside it

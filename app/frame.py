@@ -233,6 +233,8 @@ def build_payload(services) -> dict:
     if services.on("trip"):   # Settings > Cruise ship tracker: only between the trip's dates (app/trip.py)
         from . import trip
         payload["trip"] = trip.frame_view(services)
+        if (payload["trip"] or {}).get("flight", {}).get("awake"):
+            payload["is_night"] = False   # flying home tonight: keep the countdown up
     payload["kids"], payload["screen"] = build_kids(services, today, now)
     payload["status"] = {
         "calendar_errors": services.calendar.errors,

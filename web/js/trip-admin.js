@@ -26,7 +26,7 @@
   function take(v) {
     T = v;
     D = { name: v.name, traveler: v.traveler, ship: v.ship, mmsi: v.mmsi, page_url: v.page_url || '', phone_entity: v.phone_entity || '', show_from: v.show_from, show_until: v.show_until,
-      check_minutes: v.check_minutes, ports: v.ports.map(function (r) { return Object.assign({}, r); }) };
+      check_minutes: v.check_minutes, ports: v.ports.map(function (r) { return Object.assign({}, r); }), flight: Object.assign({}, v.flight || {}) };
   }
   function load() {
     if (LOADING) return;
@@ -63,6 +63,21 @@
       '<div class="actions"><button class="btn quiet" data-tr-fixsave>Add this position</button></div>' +
       '<p class="help">Seen on a tracking site or texted home. Leave “When” empty for right now.</p>';
   }
+  // The flight home: the map shows the plane and the countdowns instead of the ship.
+  function flightBody() {
+    var F = D.flight, ap = function (k) {
+      return '<select data-trf="' + k + '">' + (T.airports || []).map(function (a) { return '<option value="' + esc(a.code) + '"' + (a.code === F[k] ? ' selected' : '') + '>' + esc(a.code + ' · ' + a.name) + '</option>'; }).join('') + '</select>';
+    };
+    var chk = function (k, label) { return '<label class="f check"><input type="checkbox" data-trf="' + k + '"' + (F[k] ? ' checked' : '') + '> ' + label + '</label>'; };
+    var fin = function (k, type, extra) { return '<input type="' + type + '" data-trf="' + k + '" value="' + esc(F[k]) + '"' + (extra || '') + '>'; };
+    return '<p class="help">Turn this on and the map follows the flight home instead of the ship: the plane at where the schedule puts it, a countdown to landing ' +
+      'and a smaller one for when to leave for the airport. Nothing is looked up online, so <b>if the flight is late, change the landing time here</b>.</p>' +
+      '<div class="row">' + chk('on', 'Show the flight home') + chk('stay_awake', 'Keep night mode off tonight (until 6 AM)') + '</div>' +
+      '<div class="row">' + f('Flight', fin('number', 'text', ' placeholder="AB 123" maxlength="20"')) + f('From', ap('from')) + f('To', ap('to')) + '</div>' +
+      '<div class="row">' + f('Takes off (local time)', fin('departs', 'datetime-local')) + f('Lands (local time)', fin('lands', 'datetime-local')) + '</div>' +
+      '<div class="row">' + f('Drive to the airport (minutes)', fin('drive_min', 'number', ' min="0" max="240"')) + f('At the curb, minutes after landing', fin('curb_min', 'number', ' min="0" max="120"')) + '</div>' +
+      '<p class="help">Leave at: the landing time, plus the minutes to the curb, minus the drive.' + (T.preview && T.preview.flight ? ' Right now that’s <b>' + esc(T.preview.flight.leave_label) + '</b>.' : '') + '</p>';
+  }
   function portsBody() {
     var opts = T.ports_list;
     var rows = D.ports.map(function (r, i) {
@@ -96,7 +111,9 @@
     if (!T) return '<section class="card"><h2>Cruise ship tracker</h2><p class="help"><span class="spin" aria-hidden="true"></span> Loading…</p></section>';
     var P = T.preview, B = window.AdminBlocks;
     var stops = D.ports.filter(function (r) { return r.port; }).length;
+    var F = D.flight || {};
     var specs = [
+      { key: 'flight', name: 'The flight home', chip: F.on ? 'Showing the flight' : 'Off', tone: F.on ? 'ok' : 'none', body: flightBody(), sum: F.number || 'No flight' },
       { key: 'trip', name: 'The trip', chip: T.showing ? 'Showing now' : 'Not showing', tone: T.showing ? 'ok' : 'none', body: tripBody(), sum: D.show_from + ' to ' + D.show_until },
       { key: 'ship', name: 'The ship', chip: T.last_fix ? (P.estimated ? 'Estimated' : 'Heard ' + (P.heard || '')) : 'No position', tone: T.last_fix && !P.estimated ? 'ok' : 'warn', body: shipBody(), sum: D.ship },
       { key: 'ports', name: 'Ports of call', chip: stops + ' stops', tone: stops ? 'ok' : 'warn', body: portsBody(), sum: P.headline },
@@ -118,6 +135,10 @@
     var r = document.getElementById('tr-root');
     if (!r || !D) return;
     Array.prototype.forEach.call(r.querySelectorAll('[data-tr]'), function (el) { if (el.getAttribute('data-tr') !== 'aisstream_key') D[el.getAttribute('data-tr')] = el.value; });
+    Array.prototype.forEach.call(r.querySelectorAll('[data-trf]'), function (el) {
+      var k = el.getAttribute('data-trf');
+      D.flight[k] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? +el.value : el.value;
+    });
     Array.prototype.forEach.call(r.querySelectorAll('[data-tr-row]'), function (row) {
       var p = D.ports[+row.getAttribute('data-tr-row')];
       Array.prototype.forEach.call(row.querySelectorAll('[data-trp]'), function (el) { p[el.getAttribute('data-trp')] = el.value; });

@@ -43,7 +43,9 @@ import urllib.request
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
-from . import searoute
+import yaml
+
+from . import overlay, searoute
 from .config import DATA_DIR, read_store, write_store
 
 log = logging.getLogger("family_frame.trip")
@@ -113,7 +115,51 @@ DEFAULTS = {
     "show_until": "",
     "check_minutes": 10,
     "ports": [],   # one row per stop: {"day", "port" (a PORTS key), "arrive", "depart", "note"}; days without a row are at sea
+    "flight": {},  # the flight home: when "on", the map shows the plane instead of the ship (see FLIGHT_DEFAULTS)
 }
+
+# The flight home. Times are scheduled times in the frame's own time zone, typed in Settings;
+# nothing is looked up online, so a delay means changing "lands" by hand.
+# Major airports inside the map (98 to 58 W, 8 to 49 N: the eastern and central U.S. and the Caribbean).
+AIRPORTS = {
+    "ATL": ("Atlanta", 33.6407, -84.4277), "AUS": ("Austin", 30.1975, -97.6664), "BNA": ("Nashville", 36.1263, -86.6774),
+    "BOS": ("Boston", 42.3656, -71.0096), "BWI": ("Baltimore", 39.1754, -76.6683), "CLE": ("Cleveland", 41.4058, -81.8539),
+    "CLT": ("Charlotte", 35.2140, -80.9431), "CMH": ("Columbus", 39.9980, -82.8919), "CVG": ("Cincinnati", 39.0489, -84.6678),
+    "DCA": ("Washington National", 38.8512, -77.0402), "DFW": ("Dallas/Fort Worth", 32.8998, -97.0403), "DTW": ("Detroit", 42.2162, -83.3554),
+    "EWR": ("Newark", 40.6895, -74.1745), "FLL": ("Fort Lauderdale", 26.0726, -80.1527), "HOU": ("Houston Hobby", 29.6454, -95.2789),
+    "IAD": ("Washington Dulles", 38.9531, -77.4565), "IAH": ("Houston", 29.9902, -95.3368),
+    "JAX": ("Jacksonville", 30.4941, -81.6879), "JFK": ("New York JFK", 40.6413, -73.7781), "LGA": ("New York LaGuardia", 40.7769, -73.8740),
+    "MCI": ("Kansas City", 39.2976, -94.7139), "MCO": ("Orlando", 28.4312, -81.3081), "MDW": ("Chicago Midway", 41.7868, -87.7522),
+    "MEM": ("Memphis", 35.0421, -89.9792), "MIA": ("Miami", 25.7959, -80.2870), "MKE": ("Milwaukee", 42.9476, -87.8966),
+    "MSP": ("Minneapolis", 44.8848, -93.2223), "MSY": ("New Orleans", 29.9911, -90.2592), "ORD": ("Chicago O’Hare", 41.9742, -87.9073),
+    "PBI": ("West Palm Beach", 26.6832, -80.0956), "PHL": ("Philadelphia", 39.8744, -75.2424), "PIT": ("Pittsburgh", 40.4915, -80.2329),
+    "RDU": ("Raleigh-Durham", 35.8801, -78.7880), "RSW": ("Fort Myers", 26.5362, -81.7552),
+    "STL": ("St. Louis", 38.7499, -90.3748), "TPA": ("Tampa", 27.9755, -82.5332),
+    "SJU": ("San Juan", 18.4394, -66.0018), "NAS": ("Nassau", 25.0390, -77.4662), "MBJ": ("Montego Bay", 18.5037, -77.9134),
+    "CUN": ("Cancún", 21.0365, -86.8771), "GCM": ("Grand Cayman", 19.2928, -81.3577),
+}
+
+
+def airports() -> dict:
+    """The airports above, plus a household's own from the private overlay, local/config/airports.yaml:
+        XYZ: [Hometown, 40.0, -85.0]     # code: [name, latitude, longitude]"""
+    out = dict(AIRPORTS)
+    p = overlay.config_file("airports")
+    if p:
+        try:
+            for code, v in (yaml.safe_load(p.read_text()) or {}).items():
+                name, lat, lon = v
+                out[str(code).upper()[:4]] = (str(name)[:40], float(lat), float(lon))
+        except (OSError, ValueError, TypeError, AttributeError, yaml.YAMLError) as exc:
+            log.warning("trip: couldn't read local/config/airports.yaml: %s", exc)
+    return out
+
+
+FLIGHT_DEFAULTS = {"on": False, "number": "", "from": "FLL", "to": "ATL", "departs": "", "lands": "",
+                   "drive_min": 40,   # house to the airport
+                   "curb_min": 20,    # landing to walking out the door at arrivals
+                   "stay_awake": False}  # keep night mode off the whole night (until 6 AM), not just until an hour after landing
+NORTH_MAP_H = 480.0   # static/img/north.svg: 33 to 49 N, drawn above the Caribbean map in the same units
 
 
 # ---------------- settings ----------------
@@ -123,7 +169,58 @@ def config(store: dict) -> dict:
     out = {k: raw.get(k, v) for k, v in DEFAULTS.items()}
     out["ports"] = [_clean_row(r) for r in (raw.get("ports") if "ports" in raw else DEFAULTS["ports"]) or []]
     out["ports"].sort(key=lambda r: (r["day"], r["arrive"] or r["depart"] or ""))
+    out["flight"] = clean_flight(raw.get("flight"))
     return out
+
+
+def _local_dt(v: str) -> Optional[datetime]:
+    try:
+        return datetime.fromisoformat(str(v)[:16]) if v else None
+    except ValueError:
+        return None
+
+
+def clean_flight(f) -> dict:
+    f = f if isinstance(f, dict) else {}
+    out = dict(FLIGHT_DEFAULTS)
+    out["on"] = bool(f.get("on"))
+    out["number"] = str(f.get("number") or "").strip()[:20]
+    ports = airports()
+    for k in ("from", "to"):
+        v = str(f.get(k) or FLIGHT_DEFAULTS[k]).upper()
+        out[k] = v if v in ports else FLIGHT_DEFAULTS[k]
+    for k in ("departs", "lands"):
+        d = _local_dt(f.get(k))
+        out[k] = d.strftime("%Y-%m-%dT%H:%M") if d else ""
+    out["stay_awake"] = bool(f.get("stay_awake"))
+    for k, lo, hi in (("drive_min", 0, 240), ("curb_min", 0, 120)):
+        try:
+            out[k] = max(lo, min(hi, int(f.get(k, FLIGHT_DEFAULTS[k]))))
+        except (TypeError, ValueError):
+            out[k] = FLIGHT_DEFAULTS[k]
+    return out
+
+
+def flight_awake(cfg: dict, now: datetime) -> bool:
+    """The flight evening: from 2 hours before take-off to 1 hour after landing, or to 6 AM with stay_awake.
+    The frame stays on the flight then, with no night screen."""
+    if not flight_ready(cfg):
+        return False
+    f, tz = cfg["flight"], now.tzinfo
+    dep, lands = _local_dt(f["departs"]).replace(tzinfo=tz), _local_dt(f["lands"]).replace(tzinfo=tz)
+    end = lands + timedelta(hours=1)
+    if f.get("stay_awake"):
+        morning = lands.replace(hour=6, minute=0, second=0)
+        if morning <= lands:
+            morning += timedelta(days=1)
+        end = max(end, morning)
+    return dep - timedelta(hours=2) <= now <= end
+
+
+def flight_ready(cfg: dict) -> bool:
+    f = cfg.get("flight") or {}
+    d, l = _local_dt(f.get("departs")), _local_dt(f.get("lands"))
+    return bool(f.get("on") and d and l and l > d)
 
 
 def _clean_row(r: dict) -> dict:
@@ -136,6 +233,10 @@ def api_key(store: dict) -> str:
 
 
 def showing(cfg: dict, today: date) -> bool:
+    if flight_ready(cfg):
+        f = cfg["flight"]
+        if _local_dt(f["departs"]).date() <= today <= _local_dt(f["lands"]).date():
+            return True
     try:
         return date.fromisoformat(cfg["show_from"]) <= today <= date.fromisoformat(cfg["show_until"])
     except (TypeError, ValueError):
@@ -605,7 +706,7 @@ class Checker:
                 log.warning("trip: couldn't read the phone from Home Assistant: %s", exc)
         if self.busy():
             return
-        if not showing(cfg, now.date()) or not (cfg.get("page_url") or api_key(store)):
+        if flight_ready(cfg) or not showing(cfg, now.date()) or not (cfg.get("page_url") or api_key(store)):   # flying home: the ship's done
             self.next_at = None
             return
         if self.next_at is None:   # just started: check now (with a WINDOW, wait for morning)
@@ -747,6 +848,8 @@ def _ago(minutes: float) -> str:
 def view(cfg: dict, track: dict, now: datetime, demo: bool = False, house: Optional[tuple] = None) -> dict:
     """What the frame draws: the ship, the line sailed, the ports, and a sentence or two.
     house: (lat, lon) of the house (the weather location), for "How far is Mom?"."""
+    if flight_ready(cfg):
+        return flight_view(cfg, now)
     days = _days(cfg)
     today = now.date().isoformat()
     fixes = track.get("fixes") or []
@@ -852,6 +955,68 @@ def view(cfg: dict, track: dict, now: datetime, demo: bool = False, house: Optio
     }
 
 
+def _great_circle(a: tuple, b: tuple, k: float) -> tuple:
+    """The point a fraction k of the way from a to b on the shortest path over the globe (lat, lon)."""
+    la1, lo1, la2, lo2 = map(math.radians, (a[0], a[1], b[0], b[1]))
+    d = 2 * math.asin(math.sqrt(math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2))
+    if d == 0:
+        return a
+    A, B = math.sin((1 - k) * d) / math.sin(d), math.sin(k * d) / math.sin(d)
+    x = A * math.cos(la1) * math.cos(lo1) + B * math.cos(la2) * math.cos(lo2)
+    y = A * math.cos(la1) * math.sin(lo1) + B * math.cos(la2) * math.sin(lo2)
+    z = A * math.sin(la1) + B * math.sin(la2)
+    return math.degrees(math.atan2(z, math.hypot(x, y))), math.degrees(math.atan2(y, x))
+
+
+def _clock_dt(d: datetime) -> str:
+    return d.strftime("%I:%M %p").lstrip("0")
+
+
+def flight_view(cfg: dict, now: datetime) -> dict:
+    """The flight home: the plane along the route at where the schedule puts it, and the times to count down to."""
+    f = cfg["flight"]
+    tz = now.tzinfo
+    dep, lands = _local_dt(f["departs"]).replace(tzinfo=tz), _local_dt(f["lands"]).replace(tzinfo=tz)
+    leave = lands + timedelta(minutes=f["curb_min"] - f["drive_min"])
+    ports = airports()
+    a, b = ports[f["from"]], ports[f["to"]]
+    pa, pb = (a[1], a[2]), (b[1], b[2])
+    frac = max(0.0, min(1.0, (now - dep).total_seconds() / (lands - dep).total_seconds()))
+    phase = "before" if now < dep else "landed" if now >= lands else "flying"
+    route = [xy(*_great_circle(pa, pb, i / 40)) for i in range(41)]
+    here = _great_circle(pa, pb, frac)
+    p0, p1 = xy(*_great_circle(pa, pb, max(0.0, frac - 0.01))), xy(*_great_circle(pa, pb, min(1.0, frac + 0.01)))
+    angle = math.degrees(math.atan2(p1[0] - p0[0], p0[1] - p1[1]))   # 0 = up the map
+    miles_all = km(pa, pb) * 0.621371
+    miles_left = int(round(miles_all * (1 - frac), -1)) if frac < 1 else 0
+    label = f["number"] or "the flight"
+    if phase == "before":
+        headline, sub = f"Flying home tonight" if dep.date() == now.date() else f"Flying home {DOW_LONG[dep.weekday()]}", \
+            f"{label} takes off from {a[0]} at {_clock_dt(dep)}"
+    elif phase == "flying":
+        headline, sub = "In the air", f"about {miles_left:,} miles to {b[0]} · lands {_clock_dt(lands)}"
+    else:
+        headline, sub = f"Should be in {b[0]}", f"{label} was due to land at {_clock_dt(lands)}"
+    return {
+        "mode": "flight", "name": cfg["name"], "traveler": cfg["traveler"], "ship_name": label,
+        "map": {"w": round((MAP["lon1"] - MAP["lon0"]) * MAP["k"] * MAP["s"], 1),
+                "h": round((MAP["lat1"] - MAP["lat0"]) * MAP["s"] + NORTH_MAP_H, 1), "y0": -NORTH_MAP_H},
+        "headline": headline, "sub": sub, "home": f"Lands {_clock_dt(lands)}",
+        "ship": None, "in_port": None, "before": phase == "before", "after": False, "track": [], "moves": [], "ahead": None,
+        "next": None, "days": [], "heard": None, "estimated": False, "far": None, "guess": None,
+        "flight": {
+            "number": f["number"], "phase": phase, "frac": round(frac, 4),
+            "from": {"code": f["from"], "name": a[0], "xy": xy(*pa)}, "to": {"code": f["to"], "name": b[0], "xy": xy(*pb)},
+            "route": route, "plane": xy(*here), "angle": round(angle, 1), "miles": int(round(miles_all, -1)), "miles_left": miles_left,
+            "departs": dep.isoformat(), "lands": lands.isoformat(), "leave": leave.isoformat(),
+            "departs_label": _clock_dt(dep), "lands_label": _clock_dt(lands), "leave_label": _clock_dt(leave),
+            "drive_min": f["drive_min"], "curb_min": f["curb_min"],
+            # from 2 hours before take-off to 1 hour after landing the frame stays awake on the flight (no night screen)
+            "awake": flight_awake(cfg, now), "stay_awake": f["stay_awake"],
+        },
+    }
+
+
 GUESS_KNOTS = (6.0, 22.0)   # cruise ships sail between these
 
 
@@ -891,7 +1056,7 @@ def frame_view(services) -> Optional[dict]:
     demo = services.settings.demo
     cfg = config(read_store(demo))
     now = services.now()
-    if not showing(cfg, now.date()):
+    if not showing(cfg, now.date()) and not flight_awake(cfg, now):   # a night kept awake runs past midnight
         return None
     return view(cfg, read_track(demo), now, demo, (services.settings.latitude, services.settings.longitude))
 
@@ -942,6 +1107,7 @@ def make_routers(require_admin, svc):
         now = s.now()
         last = fixes[-1] if fixes else None
         return {**cfg, "key_set": bool(api_key(store)), "showing": showing(cfg, now.date()),
+                "airports": [{"code": k, "name": v[0]} for k, v in sorted(airports().items())],
                 "ports_list": [{"key": p[0], "name": p[1], "place": p[2]} for p in PORTS],
                 "last_fix": last, "last_try": t.get("last_try"), "last_error": t.get("last_error"),
                 "destination": t.get("destination") or "", "fixes": len(fixes), "checking": CHECKER.busy(),
@@ -1006,6 +1172,11 @@ def make_routers(require_admin, svc):
                         raise HTTPException(400, f"{r['day']}: times look like 07:00.")
                 rows.append(r)
             new["ports"] = sorted(rows, key=lambda r: (r["day"], r["arrive"] or r["depart"] or ""))
+        if "flight" in body:
+            fl = clean_flight(body["flight"])
+            if fl["on"] and not flight_ready({"flight": fl}):
+                raise HTTPException(400, "The flight needs a take-off time and a landing time after it.")
+            new["flight"] = fl
         store["trip"] = new
         if "aisstream_key" in body:
             k = str(body["aisstream_key"] or "").strip()
@@ -1017,7 +1188,7 @@ def make_routers(require_admin, svc):
         write_store(store, demo)
         from .main import _payload_cache
         _payload_cache["at"] = 0.0   # the frame sees the change on its next poll
-        if showing(new, s.now().date()) and (new.get("page_url") or api_key(store)):
+        if showing(new, s.now().date()) and not flight_ready(new) and (new.get("page_url") or api_key(store)):
             CHECKER.kick(demo)
         return settings_view(s)
 

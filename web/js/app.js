@@ -32,7 +32,8 @@
   function saveFrame(id) { try { localStorage.setItem('ff.frame', id); } catch (e) { /* not remembered */ } }
   function hasOtherState() { try { return !!(localStorage.getItem('ff.home') || localStorage.getItem('ff.screenView')); } catch (e) { return true; } }
   function frameOf() { return (S.data && S.data.frame) || { id: '', name: '', look: 'navy', home: 'today', screens: ['today', 'calendar', 'chores', 'screen', 'lists', 'photos'], approvals: true }; }
-  function homeScreen() { return frameOf().home || 'today'; }
+  function flightAwake() { var t = S.data && S.data.trip; return !!(t && t.flight && t.flight.awake); }
+  function homeScreen() { return flightAwake() ? 'trip' : frameOf().home || 'today'; }
   function shows(screen) { return frameOf().screens.indexOf(screen) >= 0; }
   // Settings > Modules: the ones that are on come with every payload (an older server sends none: all on).
   function on(mod) { var m = S.data && S.data.modules; return !m || m.indexOf(mod) >= 0; }
@@ -646,6 +647,14 @@
   // The box the map must show (ship, ports, line sailed); fitMaps() widens it to the frame's real shape.
   function tripCrop(t, aspect, focus) {
     var pts = [];
+    if (t.flight) {
+      t.flight.route.forEach(function (p, i) { if (i % 4 === 0) pts.push(p); });
+      pts.push(t.flight.to.xy);
+      var bx = 1e9, by = 1e9, bx1 = -1e9, by1 = -1e9;
+      pts.forEach(function (p) { bx = Math.min(bx, p[0]); by = Math.min(by, p[1]); bx1 = Math.max(bx1, p[0]); by1 = Math.max(by1, p[1]); });
+      var fw = bx1 - bx + 260, fh = by1 - by + 120;
+      return fitBox([(bx + bx1) / 2 - fw / 2, (by + by1) / 2 - fh / 2, fw, fh], aspect, t.map);
+    }
     if (focus) pts.push(focus);
     else {
       if (t.ship) pts.push(t.ship.xy);
@@ -674,7 +683,7 @@
     Array.prototype.forEach.call(root.querySelectorAll('svg.tmap[data-box]'), function (svg) {
       var W = svg.parentNode.clientWidth, H = svg.parentNode.clientHeight;
       if (!W || !H) return;
-      var b = svg.getAttribute('data-box').split(',').map(Number), m = { w: +svg.getAttribute('data-mw'), h: +svg.getAttribute('data-mh') };
+      var b = svg.getAttribute('data-box').split(',').map(Number), m = { w: +svg.getAttribute('data-mw'), h: +svg.getAttribute('data-mh'), y0: +(svg.getAttribute('data-my0') || 0) };
       svg.setAttribute('viewBox', fitBox(b, W / H, m).map(function (v) { return v.toFixed(1); }).join(' '));
     });
   }
@@ -720,8 +729,106 @@
       '<rect class="deck" x="-0.34" y="-0.75" width="0.68" height="1.75" rx="0.22"/>' +
       '<circle class="funnel" cy="0.55" r="0.17"/></g>';
   }
+  // ---- The flight home (trip.flight_view): the plane on the route at where the schedule puts it ----
+  var FLIGHT_LABELS = [['FLORIDA', -81.6, 28.2], ['GEORGIA', -83.4, 32.6], ['ALABAMA', -86.8, 32.6], ['TENNESSEE', -86.4, 35.75], ['KENTUCKY', -85.0, 37.5],
+    ['INDIANA', -86.2, 40.6], ['OHIO', -82.8, 40.3], ['ILLINOIS', -89.2, 40.0], ['S. CAROLINA', -80.9, 33.9], ['N. CAROLINA', -79.4, 35.6], ['GULF OF MEXICO', -87.5, 26.5], ['ATLANTIC OCEAN', -76.5, 30.0]];
+  var PLANE = 'M0,-12 L1.7,-8.5 L1.9,-3.2 L11.5,2.6 L11.5,4.6 L1.9,2 L1.4,7.6 L4.4,10 L4.4,11.6 L0,10.4 L-4.4,11.6 L-4.4,10 L-1.4,7.6 L-1.9,2 L-11.5,4.6 L-11.5,2.6 L-1.9,-3.2 L-1.7,-8.5 Z';
+  function flightMap(t, W, H, opt) {
+    var f = t.flight, c = tripCrop(t, W / H), u = c[2] / W, fs = 12 * u, mini = opt.mini, top = t.map.y0;
+    var pts = function (a) { return a.map(function (p) { return p[0].toFixed(1) + ',' + p[1].toFixed(1); }).join(' '); };
+    var out = '<svg class="tmap flight" viewBox="' + c.join(' ') + '" data-box="' + c.join(',') + '" data-mw="' + t.map.w + '" data-mh="' + t.map.h + '" data-my0="' + top + '" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' +
+      '<rect x="0" y="' + top + '" width="' + t.map.w + '" height="' + t.map.h + '" fill="#DCE7EC"/>' +
+      '<image href="static/img/north.svg" x="0" y="' + top + '" width="' + t.map.w + '" height="' + (-top) + '"/>' +
+      '<image href="static/img/caribbean.svg" x="0" y="0" width="' + t.map.w + '" height="' + (t.map.h + top) + '"/>';
+    if (!mini) FLIGHT_LABELS.forEach(function (l) {
+      var p = tripXY(l[1], l[2]), sea = /GULF|OCEAN/.test(l[0]);
+      out += '<text x="' + p[0] + '" y="' + p[1] + '" font-size="' + fs + '" class="' + (sea ? 'tl sea' : 'tl') + '" text-anchor="middle" letter-spacing="' + (fs * 0.18) + '">' + l[0] + '</text>';
+    });
+    // the whole way, dashed; the part flown so far, solid
+    var n = f.route.length - 1, k = f.frac * n, i = Math.floor(k), flown = f.route.slice(0, i + 1);
+    flown.push(f.plane);
+    out += '<polyline class="tahead" fill="none" stroke-width="' + (2.6 * u) + '" stroke-dasharray="' + (8 * u) + ' ' + (7 * u) + '" points="' + pts(f.route) + '"/>';
+    if (f.frac > 0) out += '<polyline class="tsailed" fill="none" stroke-width="' + (3.4 * u) + '" points="' + pts(flown) + '"/>';
+    [f.from, f.to].forEach(function (a, j) {
+      out += '<circle class="tport' + (j === 0 && f.frac > 0 ? ' past' : '') + '" cx="' + a.xy[0] + '" cy="' + a.xy[1] + '" r="' + (6.5 * u) + '" stroke-width="' + (2.6 * u) + '"/>';
+      if (!mini) out += '<text class="tpl" x="' + (a.xy[0] + 11 * u) + '" y="' + (a.xy[1] + (j ? -6 : 14) * u) + '" font-size="' + (fs * 1.3) + '" stroke-width="' + (4 * u) + '">' + esc(a.name) + ' <tspan font-size="' + (fs * 0.95) + '">' + esc(a.code) + '</tspan></text>';
+    });
+    var p = f.plane, r = (mini ? 1.15 : 1.5) * u;
+    out += '<g class="tme"><circle class="tpulse" cx="' + p[0] + '" cy="' + p[1] + '" r="' + (26 * u) + '"/>' +
+      '<g class="tplane" transform="translate(' + p[0] + ',' + p[1] + ') rotate(' + f.angle + ') scale(' + r + ')"><path d="' + PLANE + '" stroke-width="' + (2.2 / (mini ? 1.15 : 1.5)) + '"/></g>';
+    var tag = mini ? t.traveler : t.traveler + (f.number ? ' · ' + f.number : '');
+    var tw = tag.length * fs * (mini ? 0.72 : 0.62) + 18 * u, ty = p[1] - 50 * u, tx = p[0] + 16 * u;
+    out += '<g class="ttag"><rect x="' + tx + '" y="' + ty + '" width="' + tw + '" height="' + (24 * u) + '" rx="' + (12 * u) + '"/>' +
+      '<text x="' + (tx + tw / 2) + '" y="' + (ty + 16.5 * u) + '" font-size="' + (fs * (mini ? 1.15 : 1.08)) + '" text-anchor="middle">' + esc(tag) + '</text></g></g>';
+    return out + '</svg>';
+  }
+  // A countdown that ticks every second (see countdownTick): the server's time, not the frame's own clock.
+  // Split-flap ("clacker board") tiles: one flap per character; a flap that changes flips.
+  function flaps(text, n) {
+    text = String(text).toUpperCase();
+    while (n && text.length < n) text += ' ';
+    return text.split('').map(function (ch) {
+      return ch === ':' ? '<span class="fsep">:</span>' : '<span class="flap' + (ch === ' ' ? ' sp' : '') + '">' + esc(ch) + '</span>';
+    }).join('');
+  }
+  function countdown(iso, done, cls, short) {   // short: over an hour, just h:mm (for the small Today panel)
+    var v = countText(iso, done, short);
+    return '<span class="board ' + (cls || '') + '" data-until="' + esc(iso) + '" data-done="' + esc(done) + '"' + (short ? ' data-short="1"' : '') + ' data-v="' + esc(v) + '">' + flaps(v) + '</span>';
+  }
+  function countText(iso, done, short) {
+    var ms = Date.parse(iso) - (Date.now() + S.skew);
+    if (isNaN(ms)) return '';
+    if (ms <= 0) return done;
+    var sec = Math.floor(ms / 1000), h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, s2 = sec % 60;
+    if (h >= 24) return Math.floor(h / 24) + 'd ' + (h % 24) + 'h';
+    if (short && h) return h + 'h ' + (m < 10 ? '0' : '') + m + 'm';
+    return (h ? h + ':' + (m < 10 ? '0' : '') : '') + m + ':' + (s2 < 10 ? '0' : '') + s2;
+  }
+  function countdownTick() {
+    Array.prototype.forEach.call(document.querySelectorAll('[data-until]'), function (el) {
+      var v = countText(el.getAttribute('data-until'), el.getAttribute('data-done'), el.hasAttribute('data-short')), old = el.getAttribute('data-v') || '';
+      if (v === old) return;
+      el.setAttribute('data-v', v);
+      var cells = el.children;
+      if (v.length !== old.length || cells.length !== v.length) { el.innerHTML = flaps(v); return; }
+      for (var i = 0; i < v.length; i++) {
+        var ch = v.charAt(i).toUpperCase();
+        if (ch === old.charAt(i).toUpperCase() || ch === ':') continue;
+        var c = cells[i];
+        c.textContent = ch;
+        c.classList.remove('flip'); void c.offsetWidth; c.classList.add('flip');   // restart the flip
+      }
+    });
+  }
+  function renderFlight() {
+    var t = S.data.trip, f = t.flight, c = clock(), now = Date.now() + S.skew;
+    var right = '<div class="clock"><span class="t">' + c.t + '</span><span class="ap">' + c.ap + '</span></div><span class="vrule"></span>' +
+      '<div class="count"><div class="big">' + esc(t.home) + '</div><div class="sm">' + esc(f.number || 'Flight home') + '</div></div>';
+    var map = flightMap(t, S.tall ? 736 : 724, 560, {});
+    var leaving = now < Date.parse(f.leave), landed = now >= Date.parse(f.lands);
+    var html = band(bandTitle(76, t.name, dateLabel()), right) +
+      '<div class="body"><div class="main trip-main">' +
+      '<section class="card tmap-card" aria-label="Map"><div class="tmap-wrap">' + map + '</div>' +
+      '<div class="tmap-foot"><span class="tkey">' + tripKey('sailed') + 'flown</span><span class="tkey">' + tripKey('ahead') + 'still to go</span>' +
+      '<span class="tkey">' + esc(f.from.code + ' → ' + f.to.code + ' · about ' + f.miles.toLocaleString() + ' miles · by the schedule') + '</span></div></section>' +
+      '<div class="right-col fboard-col"><section class="fboard">' +
+      '<div class="fb-head"><span>Arrivals</span><span>' + esc(f.to.name) + '</span></div>' +
+      [['Flight', f.number || '—'], ['From', f.from.name], ['Departs', f.departs_label], ['Arrives', f.lands_label],
+       ['Status', f.phase === 'before' ? 'Scheduled' : f.phase === 'flying' ? 'In the air' : 'Arriving']].map(function (r) {
+        return '<div class="fb-row"><span class="fb-k">' + r[0] + '</span><span class="board">' + flaps(r[1].replace(/\s?(AM|PM)$/i, function (x) { return x.trim().charAt(0); })) + '</span></div>';
+      }).join('') +
+      '<div class="fb-big"><span class="fb-k">' + (landed ? 'On the ground' : 'Lands in') + '</span>' + countdown(f.lands, 'Landed', 'xl') + '</div>' +
+      '<div class="fb-leave' + (leaving ? '' : ' now') + '"><span class="fb-k">Leave to pick up ' + esc(t.traveler) + '</span>' +
+      '<div class="fb-leave-row">' + countdown(f.leave, 'Go now', 'md') + '<span class="fb-at">at ' + esc(f.leave_label) + '</span></div>' +
+      '<span class="fb-note">' + f.drive_min + ' min drive · at the curb ' + f.curb_min + ' min after landing</span></div>' +
+      '</section></div></div>' +
+      '<nav class="nav">' + tabs('trip') + homebar() + '</nav></div>';
+    setHTML($('screen-trip'), html);
+    fitMaps($('screen-trip'));
+  }
   function tripMap(t, W, H, opt) {
     opt = opt || {};
+    if (t.flight) return flightMap(t, W, H, opt);
     var c = tripCrop(t, W / H, opt.focus), u = c[2] / W, far = t.far && !opt.mini;   // map units per pixel
     var fs = 12 * u, out = '<svg class="tmap" viewBox="' + c.join(' ') + '" data-box="' + c.join(',') + '" data-mw="' + t.map.w + '" data-mh="' + t.map.h + '" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' +
       '<rect x="0" y="' + (far ? -NORTH_H : 0) + '" width="' + t.map.w + '" height="' + (t.map.h + (far ? NORTH_H : 0)) + '" fill="#DCE7EC"/>' +
@@ -949,12 +1056,23 @@
   }
   function tripPanel() {
     var t = S.data.trip;
+    if (t.flight) {
+      var f = t.flight, leaving = Date.now() + S.skew < Date.parse(f.leave);
+      return '<div class="hp-head"><h3>' + esc(t.headline) + '</h3><span class="aside">' + esc((f.number ? f.number + ' · ' : '') + t.home) + '</span></div>' +
+        '<div class="hp-body tap trip-mini" data-act="go" data-to="trip"><div class="fmini">' +
+        '<div class="tmini fmini-map">' + flightMap(t, 200, S.tall ? 250 : 185, { mini: true }) + '</div>' +
+        '<div class="fboard fmini-board"><div class="fb-row"><span class="fb-k">Lands in</span>' + countdown(f.lands, 'Landed', 'md', true) + '</div>' +
+        '<div class="fb-row' + (leaving ? '' : ' now') + '"><span class="fb-k">Leave in</span>' + countdown(f.leave, 'Go now', 'md lv', true) + '</div>' +
+        '<div class="fb-note">Leave at ' + esc(f.leave_label) + ' · ' + f.drive_min + ' min drive</div></div></div>' +
+        '<div class="tmini-foot"><span>' + esc(t.sub) + '</span><b>Open the map ›</b></div></div>';
+    }
     return '<div class="hp-head"><h3>' + esc(t.headline) + '</h3><span class="aside">' + esc(t.home) + '</span></div>' +
       '<div class="hp-body tap trip-mini" data-act="go" data-to="trip"><div class="tmini">' + tripMap(t, S.tall ? 680 : 620, S.tall ? 250 : 185, { mini: true }) + '</div>' +
       '<div class="tmini-foot"><span>' + esc(t.sub || tripHeard(t)) + '</span><b>Open the map ›</b></div></div>';
   }
   function renderTrip() {
     if (S.replay || S.far) return;   // don't redraw under a replay or the zoom out that's playing
+    if (S.data.trip.flight) { renderFlight(); return; }
     var t = S.data.trip, c = clock(), pick = null;
     (t.days || []).forEach(function (d) { if (d.day === S.tripDay) pick = d; });
     var right = '<div class="clock"><span class="t">' + c.t + '</span><span class="ap">' + c.ap + '</span></div><span class="vrule"></span>' +
@@ -2075,7 +2193,7 @@
     else if (S.screen === 'night' && !S.data.is_night) go(homeScreen());
     else if (S.overlay && idle > 120000) { closeOverlay(); render(); }
     else if (S.screen !== homeScreen() && S.screen !== 'photos' && S.screen !== 'night' && idle > st.return_to_today_minutes * 60000) go(homeScreen());
-    else if (S.screen === homeScreen() && shows('photos') && idle > st.idle_minutes_to_photos * 60000 && S.data.photos_count) go('photos');
+    else if (S.screen === homeScreen() && !flightAwake() && shows('photos') && idle > st.idle_minutes_to_photos * 60000 && S.data.photos_count) go('photos');
   }
 
   function refresh() {
@@ -2157,5 +2275,6 @@
   refresh();
   setInterval(refresh, 30000);
   setInterval(tick, 5000);
+  setInterval(countdownTick, 1000);
   setInterval(function () { if (S.screen !== 'photos' || S.data) render(); }, 15000);
 })();
