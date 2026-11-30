@@ -34,6 +34,7 @@ LATE_MAX = timedelta(hours=6)      # ...for up to this long; after that, back to
 FRESH_MIN = 10                     # a position newer than this is live
 KEEP = 600                         # positions kept (10 hours at one a minute)
 AT_AIRPORT_KM = 12                 # on the ground this close to an airport = at that airport
+LOST_KM, LOST_FT, LOST_MIN = 40, 5000, 5   # last heard this close, this low, then this long quiet: landed
 
 # IATA airline code (what a boarding pass says) -> ICAO (what the plane says on the radio)
 AIRLINES = {"WN": "SWA", "AA": "AAL", "DL": "DAL", "UA": "UAL", "B6": "JBU", "AS": "ASA", "NK": "NKS",
@@ -243,9 +244,19 @@ def live(f: dict, st: dict, now: datetime, ports: dict) -> Optional[dict]:
     took_off = datetime.fromisoformat(airborne[0]["at"]).astimezone(tz) if airborne else None
     block = sched - dep
 
-    if st.get("landed_at") or (last.get("ground") and to_go < AT_AIRPORT_KM and took_off):
+    # the feeds often lose a plane in its last few hundred feet, so it's never heard on the ground: last heard
+    # low and close to the airport, then quiet for a few minutes, is a landing (about when it would have got there)
+    lost_low = (not last.get("ground") and took_off and to_go < LOST_KM and (last.get("alt") or 0) < LOST_FT
+                and age >= LOST_MIN)
+    # ...and anything carried on all the way to the airport by its last speed, long since quiet
+    gs0 = last.get("gs") or 430.0
+    lost_long = not last.get("ground") and took_off and age >= 30 and gs0 * 1.852 * age / 60 >= to_go
+    if st.get("landed_at") or (last.get("ground") and to_go < AT_AIRPORT_KM and took_off) or lost_low or lost_long:
         landed_at = st.get("landed_at") or next(
-            (x["at"] for x in fixes if x.get("ground") and _km((x["lat"], x["lon"]), pb) < AT_AIRPORT_KM), last["at"])
+            (x["at"] for x in fixes if x.get("ground") and _km((x["lat"], x["lon"]), pb) < AT_AIRPORT_KM), None)
+        if not landed_at:
+            run = to_go / (max(min(gs0, 300.0), 140.0) * 1.852) * 60 + (2 if lost_low else 4)
+            landed_at = (at + timedelta(minutes=run)).astimezone(timezone.utc).isoformat(timespec="seconds")
         return {"phase": "landed", "here": pb, "track": last.get("track"), "age": age, "fixes": fixes,
                 "eta": datetime.fromisoformat(landed_at).astimezone(tz).isoformat(), "landed_at": landed_at,
                 "took_off": took_off.isoformat() if took_off else None, "status": "Landed", "to_go_km": 0}

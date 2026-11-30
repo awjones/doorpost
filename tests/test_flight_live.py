@@ -189,3 +189,19 @@ def test_another_flight_with_stops_follows_its_legs():
     assert o["phase"] == "flying" and o["lands_label"] == "9:00 PM"
     # Settings sends the text back with the legs kept
     assert trip.clean_also([{"text": "Pam WN 209", "legs": legs}])[0]["legs"][0]["from"] == "MCO"
+
+
+def test_lost_on_the_approach_counts_as_landed():
+    # last heard 12 km out at 1,300 ft, then nothing: it landed a few minutes later
+    c = save(fix(at(14, 20), 29.5, -81.0), fix(at(16, 38), 42.30, -71.13, alt=1300, gs=150))
+    f = trip.flight_view(c, at(16, 50), False)["flight"]
+    assert f["phase"] == "landed" and f["status"] == "Landed"
+    assert at(16, 38) < datetime.fromisoformat(f["lands"]) < at(16, 46)
+    # but only once it's been quiet a few minutes
+    assert trip.flight_view(c, at(16, 40), False)["flight"]["phase"] == "flying"
+
+
+def test_long_quiet_and_carried_past_the_airport_counts_as_landed():
+    c = save(fix(at(14, 20), 29.5, -81.0), fix(at(15, 0), 38.0, -75.0, alt=30000, gs=450))
+    f = trip.flight_view(c, at(17, 30), False)["flight"]
+    assert f["phase"] == "landed"
