@@ -812,6 +812,13 @@ from . import admin_looks_api  # noqa: E402  (Settings look: /admin and /parent 
 
 app.include_router(admin_looks_api.make_router(require_admin, svc))
 
+# Countdowns, tonight's dinner, the drawing board and memory verses (each its own module, app/modules.py)
+from . import countdowns as countdowns_mod, dinner as dinner_mod, notes as notes_mod, verses as verses_mod  # noqa: E402
+
+app.include_router(countdowns_mod.make_router(require_admin, svc))
+for _r in dinner_mod.make_routers(require_admin, svc) + notes_mod.make_routers(require_admin, svc) + verses_mod.make_routers(require_admin, svc):
+    app.include_router(_r)
+
 
 # ---------------- pages ----------------
 
@@ -924,7 +931,7 @@ def email_link_page(token: str, request: Request):
     return r
 
 
-ADMIN_PAGES = ("overview", "modules", "frames", "calendars", "special-days", "art-packs", "photos", "family", "kids", "chores", "lists", "screen-time", "email-updates", "trip", "house", "pins")
+ADMIN_PAGES = ("overview", "modules", "frames", "calendars", "special-days", "art-packs", "photos", "family", "kids", "chores", "lists", "screen-time", "email-updates", "trip", "countdowns", "dinner", "drawing", "verses", "house", "pins")
 
 
 def _look_page(name: str, request: Request, page: str) -> HTMLResponse:

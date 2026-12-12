@@ -201,6 +201,28 @@ def build_kids(services, today: date, now: datetime) -> tuple[list[dict], dict]:
     return kids, screen
 
 
+def add_family_extras(services, payload: dict, today: date, now: datetime) -> None:
+    """Countdowns, tonight's dinner, the pinned drawing and memory verses. Each is optional: one that fails
+    is left out (and logged) rather than taking the whole frame down."""
+    import logging
+    from . import countdowns, dinner, notes, verses
+    log = logging.getLogger("family_frame")
+    parts = (
+        ("countdowns", "countdowns", lambda: countdowns.frame_view(services, today)),
+        ("dinner", "dinner", lambda: dinner.frame_view(services, today, payload["calendar"]["today"])),
+        ("notes", "drawing", lambda: notes.frame_view(services.settings.demo, now)),
+        ("verses", "verses", lambda: verses.frame_view(services, today)),
+    )
+    for key, mid, make in parts:
+        payload[key] = None
+        if not services.on(mid):
+            continue
+        try:
+            payload[key] = make()
+        except Exception:
+            log.exception("frame: %s failed", key)
+
+
 def build_payload(services) -> dict:
     s = services.settings
     now = services.now()
@@ -236,6 +258,7 @@ def build_payload(services) -> dict:
         if (payload["trip"] or {}).get("flight", {}).get("awake"):
             payload["is_night"] = False   # flying home tonight: keep the countdown up
     payload["kids"], payload["screen"] = build_kids(services, today, now)
+    add_family_extras(services, payload, today, now)
     payload["status"] = {
         "calendar_errors": services.calendar.errors,
         "weather_error": getattr(services.weather, "error", None),

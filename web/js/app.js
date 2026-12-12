@@ -155,11 +155,12 @@
     items.push(['photos', 'photos', 'Photos']);
     items = items.filter(function (t) { return shows(t[0]); });  // this frame's screens (Settings > Frames)
     if (S.data.trip) items.splice(1, 0, ['trip', 'ship', S.data.trip.name]);   // Cruise ship tracker: only during the trip
-    return '<div class="tabs" role="tablist">' + items.map(function (t) {
+    var timer = FX() ? FX().navButton() : '';
+    return (timer ? '<div class="navl">' : '') + '<div class="tabs" role="tablist">' + items.map(function (t) {
       var badge = t[0] === 'lists' && hl && hl.open && active !== 'lists' ? '<span class="badge">' + hl.open + '</span>' : '';
       return '<button class="tab' + (t[0] === active ? ' on' : '') + '" data-act="go" data-to="' + t[0] + '"' +
         (t[0] === active ? ' aria-current="page"' : '') + '>' + I(t[1]) + '<span>' + t[2] + '</span>' + badge + '</button>';
-    }).join('') + '</div>';
+    }).join('') + '</div>' + (timer ? timer + '</div>' : '');
   }
   function homebar() {
     var home = S.data.home || [];
@@ -199,6 +200,7 @@
     if (hl) out.push(['groceries', hl.name]);
     if (S.data.weather) out.push(['weather', 'Weather']);
     if (S.data.trip) out.unshift(['trip', S.data.trip.traveler + '’s trip']);
+    if (FX()) out = out.concat(FX().tabs());   // Coming up · Verse · Notes
     return on('screen_time') && S.data.screen ? out.concat([['screen', 'Screen time']]) : out;
   }
   // The panel the frame remembers. Once every chore is done for the day, Weather takes over,
@@ -313,14 +315,17 @@
     if (!evs.length) list = '<p class="empty">Nothing on the calendar today.</p>';
     if (evs.length > shown.length) list += '<p class="aside" style="padding-top:6px">and ' + (evs.length - shown.length) + ' more on the Calendar</p>';
     var t = d.calendar.tomorrow_first;
-    var foot = t ? '<div class="foot"><b>' + esc(word('tomorrow')) + '</b> · <i>' + esc(t.all_day ? t.title : t.time + ' ' + t.title) + '</i></div>' : '';
+    var dn = FX() ? FX().dinnerLine() : '';
+    var tm = t ? '<span class="foot-t"><b>' + esc(word('tomorrow')) + '</b> · <i>' + esc(t.all_day ? t.title : t.time + ' ' + t.title) + '</i></span>' : '';
+    var foot = t || dn ? '<div class="foot' + (dn ? ' with-dinner' : '') + '">' + dn + tm + '</div>' : '';
 
     // The flip panel: Chores · Groceries · Weather · Screen time
     var tab = homeTab();
-    var flip = '<div class="htabs" role="tablist">' + homeTabs().map(function (x) {
+    var flip = '<div class="htabs' + (homeTabs().length > 5 ? ' many' : '') + '" role="tablist">' + homeTabs().map(function (x) {
       return '<button class="' + (x[0] === tab ? 'on' : '') + '" data-act="htab" data-tab="' + x[0] + '" aria-selected="' + (x[0] === tab) + '">' + esc(x[1]) + '</button>';
     }).join('') + '</div>';
-    var panel = tab === 'trip' ? tripPanel() : tab === 'groceries' ? groceriesPanel() : tab === 'weather' ? weatherPanel() : tab === 'screen' ? screenMini() : tab === 'chores' ? choresPanel() : '';
+    var panel = tab === 'trip' ? tripPanel() : tab === 'groceries' ? groceriesPanel() : tab === 'weather' ? weatherPanel() : tab === 'screen' ? screenMini() : tab === 'chores' ? choresPanel() :
+      (FX() && FX().panel(tab)) || '';
 
     var tiles = d.kids.map(function (k) {
       var ct = !k.total ? 'No chores' : k.done === k.total ? 'All done!' : k.done + ' of ' + k.total + ' done';
@@ -1745,6 +1750,22 @@
     setHTML($('screen-kids'), KV.render());
   }
 
+  // ---------------- Countdowns, dinner, timers, drawing board, memory verses (web/js/family.js) ----------------
+  var FX0 = null;
+  function FX() {
+    if (FX0 || !window.FamilyExtras) return FX0;
+    FX0 = window.FamilyExtras({
+      S: S, esc: esc, I: I, av: av, api: api, overlay: overlay, on: on, render: render, renderOverlay: renderOverlay,
+      closeOverlay: closeOverlay, refresh: refresh, saveHome: saveHome, toast: function (m) { ftoast(m, 2600); },
+      data: function () { return S.data; },
+      wake: function () {   // a timer going off: off the photos or night clock, and keep the day screens up a while
+        S.lastTouch = Date.now(); S.wakeUntil = Date.now() + 120000;
+        if (S.screen === 'photos' || S.screen === 'night') go(homeScreen());
+      }
+    });
+    return FX0;
+  }
+
   // ---------------- Clock & today (a bedroom frame) ----------------
   function renderClock() {
     var d = S.data, c = clock(), w = d.weather, src = sources();
@@ -1867,6 +1888,7 @@
     if (S.overlay === 'listadd') { renderListAdd(); return; }
     if (S.overlay === 'frame' || S.overlay === 'firstrun') { renderFrameMenu(); return; }
     if (S.overlay === 'framenew') { renderFrameNew(); return; }
+    if (FX() && FX().renderOverlay(S.overlay)) return;
     var items = waitingList();
     if (S.overlay === 'pin') {
       var dots = '';
@@ -2131,7 +2153,7 @@
     if (S.screen === 'trip') { clearTimeout(S.tripDayTimer); S.tripDay = null; }   // come back to the whole trip
     if (screen === homeScreen()) { S.calOffset = { week: 0, rolling: 0, month: 0 }; S.calAlt = {}; }
     S.screen = screen;
-    if (screen !== 'chores' && screen !== 'screen' && S.overlay !== 'listadd') closeOverlay();
+    if (screen !== 'chores' && screen !== 'screen' && S.overlay !== 'listadd' && S.overlay !== 'timerdone') closeOverlay();
     render();
     if (screen === 'photos') startPhotos();
     if (screen === 'trip') setTimeout(tripReplay, 900);   // opening the trip plays it once
@@ -2145,10 +2167,11 @@
 
   function onClick(ev) {
     if (S.swallowClick) { S.swallowClick = false; ev.preventDefault(); return; }
-    if (ev.target === overlay && (S.overlay === 'day' || S.overlay === 'listadd')) { closeOverlay(); render(); return; }  // tap outside the pop-up
+    if (ev.target === overlay && (S.overlay === 'day' || S.overlay === 'listadd' || (FX() && FX().tapOutside(S.overlay)))) { closeOverlay(); render(); return; }  // tap outside the pop-up
     var el = ev.target.closest ? ev.target.closest('[data-act]') : null;
     if (!el) return;
     var act = el.getAttribute('data-act');
+    if (act !== 'lk' && FX() && FX().act(act, el)) return;   // countdowns, dinner, timers, drawing board, verses
     if (act === 'go') go(el.getAttribute('data-to'));
     else if (act === 'kid') { S.kid = el.getAttribute('data-kid'); if (S.screen !== 'chores') go('chores'); else render(); }
     else if (act === 'calview') { S.calView = el.getAttribute('data-view'); render(); }
@@ -2246,7 +2269,7 @@
     var idle = Date.now() - S.lastTouch, st = S.data.settings;
     if (S.data.is_night && Date.now() > S.wakeUntil) { if (S.screen !== 'night') { closeOverlay(); go('night'); } }
     else if (S.screen === 'night' && !S.data.is_night) go(homeScreen());
-    else if (S.overlay && idle > 120000) { closeOverlay(); render(); }
+    else if (S.overlay && idle > 120000 && !(FX() && FX().keepOpen(S.overlay))) { closeOverlay(); render(); }
     else if (S.screen !== homeScreen() && S.screen !== 'photos' && S.screen !== 'night' && idle > st.return_to_today_minutes * 60000) go(homeScreen());
     else if (S.screen === homeScreen() && !flightAwake() && shows('photos') && idle > st.idle_minutes_to_photos * 60000 && S.data.photos_count) go('photos');
   }
@@ -2330,6 +2353,6 @@
   refresh();
   setInterval(refresh, 30000);
   setInterval(tick, 5000);
-  setInterval(countdownTick, 1000);
+  setInterval(function () { countdownTick(); if (FX()) FX().tick(); }, 1000);
   setInterval(function () { if (S.screen !== 'photos' || S.data) render(); }, 15000);
 })();

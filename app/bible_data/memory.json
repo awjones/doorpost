@@ -1,0 +1,21 @@
+{
+  "about": "Starter memory verses for Settings > Memory verses (Berean Standard Bible, public domain). The family can change, reorder or add to them.",
+  "items": [
+    {"ref": "Deuteronomy 6:4-5", "text": "Hear, O Israel: The LORD our God, the LORD is One. And you shall love the LORD your God with all your heart and with all your soul and with all your strength."},
+    {"ref": "Genesis 1:1", "text": "In the beginning God created the heavens and the earth."},
+    {"ref": "Psalm 23:1", "text": "The LORD is my shepherd; I shall not want."},
+    {"ref": "Ephesians 4:32", "text": "Be kind and tenderhearted to one another, forgiving each other just as in Christ God forgave you."},
+    {"ref": "Colossians 3:20", "text": "Children, obey your parents in everything, for this is pleasing to the Lord."},
+    {"ref": "Psalm 119:105", "text": "Your word is a lamp to my feet and a light to my path."},
+    {"ref": "Psalm 119:11", "text": "I have hidden Your word in my heart that I might not sin against You."},
+    {"ref": "John 3:16", "text": "For God so loved the world that He gave His one and only Son, that everyone who believes in Him shall not perish but have eternal life."},
+    {"ref": "Romans 3:23", "text": "For all have sinned and fall short of the glory of God."},
+    {"ref": "Romans 6:23", "text": "For the wages of sin is death, but the gift of God is eternal life in Christ Jesus our Lord."},
+    {"ref": "Ephesians 2:8-9", "text": "For it is by grace you have been saved through faith, and this not from yourselves; it is the gift of God, not by works, so that no one can boast."},
+    {"ref": "John 14:6", "text": "Jesus answered, “I am the way and the truth and the life. No one comes to the Father except through Me.”"},
+    {"ref": "Proverbs 3:5-6", "text": "Trust in the LORD with all your heart, and lean not on your own understanding; in all your ways acknowledge Him, and He will make your paths straight."},
+    {"ref": "Joshua 1:9", "text": "Have I not commanded you to be strong and courageous? Do not be afraid; do not be discouraged, for the LORD your God is with you wherever you go."},
+    {"ref": "Philippians 4:6", "text": "Be anxious for nothing, but in everything, by prayer and petition, with thanksgiving, present your requests to God."},
+    {"ref": "1 John 1:9", "text": "If we confess our sins, He is faithful and just to forgive us our sins and to cleanse us from all unrighteousness."}
+  ]
+}

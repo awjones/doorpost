@@ -23,6 +23,11 @@ Settings.
 | **Photos** | A slideshow when the frame sits idle. | Photos you upload, a shared album, or a photos folder. |
 | **Profile photos** | Faces on the chore buttons and birthday cards, instead of a colored initial. | A photo of each person. |
 | **Lists** | Groceries and to-dos you can check off or add to on the frame. | A Mac for Apple Reminders, or Google Tasks. |
+| **Countdowns** | "14 days to Christmas" on the Today screen's **Coming up** panel: family birthdays, holidays, starred events and your own dates. See [family-corner.md](family-corner.md). | Nothing extra (Special days adds birthdays and holidays). |
+| **Tonight's dinner** | What's for dinner, at the bottom of Today. Tap it on the frame, plan the week in Settings, or put "Dinner: Tacos" on the calendar. | Nothing extra. |
+| **Timers** | Kitchen timers from the nav bar, with a big alert and a chime. | Nothing extra. |
+| **Drawing board** | Finger drawings and notes, the newest pinned to Today. | Nothing extra. |
+| **Memory verses** | One list of verses (or catechism questions), each person on their own review schedule. | Nothing extra (starts with 16 BSB verses). |
 | **Home Assistant** | Garage, doors and locks in the line at the bottom of the frame. | Home Assistant on your home network. |
 | **Special days** | Holidays and starred events take over their day with a picture and a countdown. | An art pack (Holidays comes installed). |
 | **Lord's Day pictures** | A picture, a verse and a short note every Sunday. | The Faith art pack, and Special days on. Only listed when the Faith pack is installed. |

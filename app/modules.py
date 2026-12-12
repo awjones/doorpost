@@ -70,6 +70,28 @@ MODULES: list[dict] = [
      "needs": ["mac", "google"], "needs_text": "A Mac at home for Apple Reminders, or Google Tasks",
      "screens": ["lists"], "today": ["groceries"], "admin_pages": ["lists"],
      "routes": ["/api/lists", "/api/admin/lists", "/admin/lists"], "jobs": ["sync Google Tasks", "the Mac's Reminders sync"]},
+    {"id": "countdowns", "name": "Countdowns", "icon": "star", "default_on": True,
+     "description": "“14 days to Christmas”: birthdays, holidays, starred events and your own dates, on the Today screen.",
+     "needs": ["nothing"], "needs_text": "Nothing extra (Special days adds birthdays and holidays)",
+     "today": ["countdowns"], "admin_pages": ["countdowns"],
+     "routes": ["/api/admin/countdowns", "/admin/countdowns"]},
+    {"id": "dinner", "name": "Tonight’s dinner", "icon": "dinner", "default_on": True,
+     "description": "What’s for dinner, on the Today screen. Tap it on the frame to set it, plan the week in Settings, or put “Dinner: Tacos” on the calendar.",
+     "needs": ["nothing"], "needs_text": "Nothing extra",
+     "today": ["dinner"], "admin_pages": ["dinner"],
+     "routes": ["/api/dinner", "/api/admin/dinner", "/admin/dinner"]},
+    {"id": "timers", "name": "Timers", "icon": "timer", "default_on": True,
+     "description": "Kitchen timers on the frame: tap to start, a big alert and a chime when it’s done.",
+     "needs": ["nothing"], "needs_text": "Nothing extra", "routes": []},
+    {"id": "drawing", "name": "Drawing board", "icon": "pencil", "default_on": True,
+     "description": "Draw or write a note with a finger on the frame. The newest one is pinned to the Today screen.",
+     "needs": ["nothing"], "needs_text": "Nothing extra", "today": ["notes"], "admin_pages": ["drawing"],
+     "routes": ["/api/notes", "/notes", "/api/admin/notes", "/admin/drawing"]},
+    {"id": "verses", "name": "Memory verses", "icon": "book", "default_on": True,
+     "description": "One list of verses (or catechism questions) for the family, each person on their own review schedule.",
+     "needs": ["nothing"], "needs_text": "Nothing extra (starts with 16 verses from the BSB)",
+     "today": ["verses"], "admin_pages": ["verses"],
+     "routes": ["/api/verses", "/api/admin/verses", "/admin/verses"]},
     {"id": "house", "name": "Home Assistant", "icon": "home", "default_on": False,
      "description": "Garage, doors and locks in the line at the bottom of the frame.",
      "needs": ["home_assistant"], "needs_text": "Home Assistant on your home network",
@@ -307,6 +329,9 @@ def narrow(payload: dict, settings) -> dict:
         p["screen"] = None
     if "trip" not in on:
         p["trip"] = None
+    for key, mid in (("countdowns", "countdowns"), ("dinner", "dinner"), ("notes", "drawing"), ("verses", "verses")):
+        if mid not in on:
+            p[key] = None
     if "chores" not in on or "portraits" not in on:
         kids = []
         for k in p.get("kids") or []:
