@@ -69,7 +69,7 @@ def test_adjust_rules(ledger):
     assert st.summary(db, settings.screen_time, settings.kids, THU_4PM)["pool"] == 0   # never below zero
 
 
-def test_new_week_never_automatic_and_backdates_to_the_reminder(ledger):
+def test_new_week_by_hand_backdates_to_the_reminder(ledger):
     settings, db = ledger
     cfg = settings.screen_time
     st.good_day(db, cfg, datetime(2026, 10, 16, 19, 0), "Mom")
@@ -77,7 +77,7 @@ def test_new_week_never_automatic_and_backdates_to_the_reminder(ledger):
     assert not st.summary(db, cfg, settings.kids, sun_8pm)["new_week_due"]
     mon_8am = datetime(2026, 10, 19, 8, 0)
     s = st.summary(db, cfg, settings.kids, mon_8am)
-    assert s["new_week_due"] and s["pool"] == 30      # still last week's: nobody pressed the button
+    assert s["new_week_due"] and s["pool"] == 30      # summary alone doesn't start it (auto_new_week does)
     st.adjust(db, datetime(2026, 10, 19, 7, 30), "Dad", 5, "child1", "family", "Made breakfast")
     r = st.new_week(db, cfg, mon_8am, "Mom", last_total=210)
     assert r["started"] == "2026-10-18T21:00:00"      # from Sunday 9 PM, so Monday's 5 minutes count
@@ -116,3 +116,41 @@ def test_reminder_time():
 
 def test_summary_before_the_ledger_is_started(settings, db):
     assert st.summary(db, settings.screen_time, settings.kids, THU_4PM)["pool"] == 0
+
+
+def test_new_week_starts_on_its_own_at_the_reminder(ledger):
+    settings, db = ledger
+    cfg = settings.screen_time
+    st.good_day(db, cfg, datetime(2026, 10, 16, 19, 0), "Mom")
+    assert st.auto_new_week(db, cfg, datetime(2026, 10, 18, 20, 59)) == 0   # Sunday 8:59 PM: still this week
+    st.adjust(db, datetime(2026, 10, 19, 7, 30), "Dad", 5, "child1", "family", "Made breakfast")
+    assert st.auto_new_week(db, cfg, datetime(2026, 10, 19, 8, 0)) == 1
+    assert st.auto_new_week(db, cfg, datetime(2026, 10, 19, 8, 1)) == 0     # only once
+    s = st.summary(db, cfg, settings.kids, datetime(2026, 10, 19, 8, 0))
+    assert s["week_started"] == "2026-10-18T21:00:00" and s["week_started_by"] == st.SYSTEM
+    assert s["pool"] == 5 and not s["new_week_due"]                          # Monday's 5 minutes count
+    weeks = st.history(db, settings.kids)
+    assert weeks[0]["started_by"] == st.SYSTEM and weeks[1]["pool"] == 30
+    assert "last week:" in st.week_rows(db)[1]["note"]
+
+
+def test_auto_new_week_catches_up_missed_weeks(ledger):
+    settings, db = ledger
+    cfg = settings.screen_time
+    assert st.auto_new_week(db, cfg, datetime(2026, 11, 2, 9, 0)) == 3      # Oct 18, Oct 25, Nov 1
+    assert st.summary(db, cfg, settings.kids, datetime(2026, 11, 2, 9, 0))["week_started"] == "2026-11-01T21:00:00"
+
+
+def test_a_week_started_early_by_hand_is_not_reset_that_night(ledger):
+    settings, db = ledger
+    cfg = settings.screen_time
+    st.new_week(db, cfg, datetime(2026, 10, 18, 18, 0), "Mom")              # Sunday 6 PM, before the reminder
+    st.good_day(db, cfg, datetime(2026, 10, 18, 19, 0), "Dad")
+    assert st.auto_new_week(db, cfg, datetime(2026, 10, 18, 22, 0)) == 0
+    s = st.summary(db, cfg, settings.kids, datetime(2026, 10, 19, 8, 0))
+    assert s["pool"] == 30 and not s["new_week_due"]
+    assert st.auto_new_week(db, cfg, datetime(2026, 10, 25, 21, 0)) == 1    # the next Sunday as usual
+
+
+def test_auto_new_week_waits_for_the_ledger(settings, db):
+    assert st.auto_new_week(db, settings.screen_time, THU_4PM) == 0

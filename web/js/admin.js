@@ -1327,11 +1327,11 @@
       '<div class="row">' + field('A good day is worth (minutes)', input('good_day_minutes', st.good_day_minutes, 'number', ' min="5" step="5"')) +
       field('“Full” vault, fuel tank and hourglass (minutes)', input('full_minutes', st.full_minutes, 'number', ' min="60" step="30"')) + '</div>' +
           saveRow('screen', 'Save screen time') },
-        { key: 'week', name: 'New week reminder', sum: dayName + ' ' + ((hh % 12) || 12) + ':' + (hm[1] || '00') + (hh < 12 ? ' AM' : ' PM') + ' · nothing resets by itself',
+        { key: 'week', name: 'New week reminder', sum: dayName + ' ' + ((hh % 12) || 12) + ':' + (hm[1] || '00') + (hh < 12 ? ' AM' : ' PM') + ' · starts on its own',
           body: '<div class="row">' + field('Remind us to start a new week on', '<select data-k="new_week_day">' + DAY_NAMES.map(function (d) {
         return '<option value="' + d[0] + '"' + (st.new_week_day === d[0] ? ' selected' : '') + '>' + d[1] + '</option>'; }).join('') + '</select>') +
       field('at', input('new_week_time', st.new_week_time, 'time')) + '</div>' +
-      '<p class="help">The week never resets by itself. After this time, the parent page and the frame’s parent panel show a <b>New week</b> button.</p>' +
+      '<p class="help">At this time the new week starts on its own (the log shows “Doorpost”). Earned time goes back to zero; last week stays in the log.</p>' +
           saveRow('screen', 'Save screen time') },
         { key: 'pictures', name: 'Pictures on the frame', sum: VIEW_NAMES.filter(function (v) { return st.views.indexOf(v[0]) >= 0; }).map(function (v) { return v[1]; }).join(', '),
           body: '<p class="help">The pictures on the frame’s Screen Time tab. Kids tap to switch; each frame remembers the one it was left on.</p>' +

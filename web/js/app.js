@@ -1930,7 +1930,7 @@
       week = S.confirmWeek
         ? '<div class="nwk"><div><b>Start a new week?</b><small>This week’s ' + esc(shortMin(sc.total)) + ' is done. The log keeps everything.</small></div>' +
           '<button class="btn-small no" data-act="week-cancel">Not yet</button><button class="btn-small ok" data-act="week-go">Start it</button></div>'
-        : '<div class="nwk"><div><b>Time for a new week</b><small>Earning starts again from zero. Nothing resets until you say so.</small></div>' +
+        : '<div class="nwk"><div><b>Time for a new week</b><small>Earning starts again from zero. It starts on its own at the set time.</small></div>' +
           '<button class="btn-small ok" data-act="week-ask">New week</button></div>';
     }
     if (sc) good = sc.good_today

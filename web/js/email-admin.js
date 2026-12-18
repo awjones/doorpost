@@ -95,7 +95,7 @@
     var nw = E.new_week;
     return chk('data-em="reminder.on"', D.reminder.on, '<b>Send the new week reminder</b>') +
       '<p class="help">If nobody has started a new screen time week by <b>' + esc(dayName(nw.day)) + ' ' + esc(clock(nw.time)) + '</b> (set on the <a href="admin/screen-time">Screen time</a> page), ' +
-      'email a reminder with last week’s final total. Nothing resets by itself.</p>' + SAVE_BTN;
+      'email a reminder with last week’s final total. The week now starts on its own at that time, so this rarely sends.</p>' + SAVE_BTN;
   }
 
   function peopleBody() {

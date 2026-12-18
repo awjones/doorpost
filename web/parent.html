@@ -182,7 +182,7 @@
       html += P.confirmWeek
         ? '<div class="nwk"><div><b>Start a new week?</b><small>This week ends at ' + esc(shortMin(d.total)) + '. Earning starts again from zero. The log keeps everything.</small></div>' +
           '<span class="btns"><button class="btn-small no" data-a="week-cancel">Not yet</button><button class="btn-small ok" data-a="week-go">Start it</button></span></div>'
-        : '<div class="nwk"><div><b>Time for a new week</b><small>Nothing resets until a parent starts it.</small></div>' +
+        : '<div class="nwk"><div><b>Time for a new week</b><small>It starts on its own at the set time, or start it now.</small></div>' +
           '<button class="btn-small ok" data-a="week-ask">New week</button></div>';
     }
     html += '<section class="card"><h2>' + esc(d.weekend ? 'Screen time this weekend' : 'This weekend so far') + '</h2>' +

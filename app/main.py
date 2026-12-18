@@ -162,6 +162,8 @@ class Services:
         return demo.DEMO_HOME if self.settings.demo else self.home.status(now)
 
     def screen(self) -> dict:
+        if self.on("screen_time"):
+            st.auto_new_week(self.db, self.settings.screen_time, self.now())
         return st.summary(self.db, self.settings.screen_time, self.settings.kids, self.now())
 
 
@@ -200,6 +202,11 @@ def background_loop(app: FastAPI, stop: threading.Event) -> None:
                 s.photos.prepare_some(15)  # a few each minute; the Pi stays responsive
         except Exception:
             log.exception("background loop error")
+        try:
+            if s.on("screen_time"):
+                st.auto_new_week(s.db, s.settings.screen_time, s.now())   # Sunday 9 PM: the new week starts
+        except Exception:
+            log.exception("screen time new week error")
         try:
             if s.on("lists"):
                 s.sync_google_tasks()

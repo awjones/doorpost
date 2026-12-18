@@ -10,14 +10,15 @@ who made it, so the log is the record:
 - adjust     a parent adds or takes away minutes, for everyone or one kid. A kid's
              adjustment either goes into the family pool (the kid gets credit) or
              is "just for" that kid.
-- new_week   a parent starts a new week. Nothing resets by itself: the phone page
-             and the frame's parent panel remind after the set time (Sunday 9 PM).
+- new_week   a new week starts on its own at the set time (Sunday 9 PM), logged by
+             "Doorpost" (auto_new_week). A parent can also start one early by hand.
 
 Base weekend time (Saturday + Sunday) isn't a row; it's added on top of the pool.
 Times are stored as naive local ISO strings so they sort correctly across DST.
 """
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Optional
@@ -30,6 +31,7 @@ DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 VIEWS = ["leader", "vault", "rocket", "glass"]
 MAX_ADJUST = 240
 SYSTEM = "Doorpost"
+_AUTO_LOCK = threading.Lock()   # the background loop and a page load can both check at once
 
 
 class ScreenTimeError(Exception):
@@ -178,6 +180,30 @@ def new_week(db: Database, cfg: ScreenTimeSettings, now: datetime, by: str, last
         return {"started": local(begin), "already": False}
 
 
+def auto_new_week(db: Database, cfg: ScreenTimeSettings, now: datetime) -> int:
+    """Start the new week on its own once the set time (Sunday 9 PM) has passed. The week
+    starts at that time, like the button, so Monday-morning chores land in the new week.
+    If the frame was off for a while, each missed week gets its own start. Returns how many started."""
+    naive_now = now.replace(tzinfo=None)
+    started = 0
+    with _AUTO_LOCK, db.connect() as conn:
+        for _ in range(8):
+            row = conn.execute("SELECT MAX(at) AS at FROM screen_ledger WHERE kind='new_week'").fetchone()
+            if not row["at"]:
+                break   # not started yet (ensure_started does that)
+            due = reminder_at(cfg, _parse(row["at"]))
+            if naive_now < due:
+                break
+            pool = conn.execute(
+                "SELECT COALESCE(SUM(minutes), 0) AS m FROM screen_ledger WHERE kind != 'new_week' AND scope = 'family' AND at >= ? AND at < ?",
+                (row["at"], local(due))).fetchone()["m"]
+            note = f"New week, started on its own (last week: {fmt_minutes(max(0, pool) + cfg.base_minutes)})"
+            conn.execute("INSERT INTO screen_ledger (at, kind, minutes, note, by, created) VALUES (?, 'new_week', 0, ?, ?, ?)",
+                         (local(due), note, SYSTEM, local(now)))
+            started += 1
+    return started
+
+
 # ---------------- reads ----------------
 
 def _week_start(conn) -> str:
@@ -186,12 +212,13 @@ def _week_start(conn) -> str:
 
 
 def reminder_at(cfg: ScreenTimeSettings, week_start: datetime) -> datetime:
-    """The first reminder moment (e.g. Sunday 9 PM) after the week started."""
+    """The first reminder moment (e.g. Sunday 9 PM) after the week started. A week started
+    by hand within a day before that moment (say Sunday at 6 PM) runs to the next one."""
     h, m = (int(x) for x in cfg.new_week_time.split(":"))
     target = DAY_KEYS.index(cfg.new_week_day)
     d = week_start.date() + timedelta(days=(target - week_start.weekday()) % 7)
     at = datetime(d.year, d.month, d.day, h, m)
-    if at <= week_start:
+    if at <= week_start + timedelta(days=1):
         at += timedelta(days=7)
     return at
 
